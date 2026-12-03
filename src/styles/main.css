@@ -3221,8 +3221,9 @@ a {
   white-space: nowrap;
 }
 
-:root[data-theme='dark'] .detail-tabs-bar .app-tabs__trigger,
-:root[data-theme='dark'] .detail-range-tabs .app-tabs__trigger {
+/* 深色的次要文字只用于未选中项，不能以更高优先级覆盖下方的激活态强调色。 */
+:root[data-theme='dark'] .detail-tabs-bar .app-tabs__trigger:not([data-state='active']),
+:root[data-theme='dark'] .detail-range-tabs .app-tabs__trigger:not([data-state='active']) {
   color: var(--muted);
 }
 
