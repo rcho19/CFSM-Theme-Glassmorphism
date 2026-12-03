@@ -4644,6 +4644,95 @@ a {
   color: var(--red);
 }
 
+/* 本地选图沿用原生选择器，明确按钮高度，避免浏览器默认按钮贴住输入框顶部。 */
+.settings-background-field > small:first-of-type {
+  min-height: 3em;
+}
+
+.settings-field .settings-file-input {
+  height: 44px;
+  min-height: 44px;
+  padding: 6px;
+  line-height: 30px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.settings-file-input::file-selector-button {
+  height: 30px;
+  margin: 0 10px 0 0;
+  padding: 4px 11px;
+  border: 1px solid color-mix(in srgb, var(--emerald) 35%, transparent);
+  border-radius: 7px;
+  color: var(--emerald);
+  background: var(--emerald-soft);
+  font: inherit;
+  font-weight: 650;
+  line-height: 20px;
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+.settings-file-input:hover:not(:disabled)::file-selector-button {
+  border-color: var(--emerald);
+}
+
+.settings-file-input:disabled::file-selector-button {
+  cursor: not-allowed;
+}
+
+.settings-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings-inline-action {
+  display: inline-flex;
+  min-height: 36px;
+  max-width: 100%;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  color: var(--muted);
+  background: var(--glass-soft);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+}
+
+.settings-inline-action .app-icon { flex-shrink: 0; }
+
+.settings-inline-action--accent {
+  border-color: color-mix(in srgb, var(--emerald) 35%, transparent);
+  color: var(--emerald);
+  background: var(--emerald-soft);
+}
+
+.settings-inline-action:hover:not(:disabled) {
+  border-color: var(--emerald);
+  color: var(--emerald);
+  background: var(--glass-hover);
+}
+
+.settings-inline-action:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: 3px;
+}
+
+.settings-inline-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
 .settings-number {
   display: flex;
   align-items: center;
@@ -4844,6 +4933,10 @@ a {
 }
 
 @media (max-width: 720px) {
+  .settings-background-field > small:first-of-type {
+    min-height: 0;
+  }
+
   .settings-page {
     width: min(100% - 22px, 1320px);
     padding-top: 16px;

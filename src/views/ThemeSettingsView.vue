@@ -116,6 +116,10 @@ function textValue(key: keyof ThemeSettings): string {
   return typeof value === 'string' ? value : ''
 }
 
+function isBackgroundField(key: keyof ThemeSettings): boolean {
+  return key === 'lightBackgroundUrl' || key === 'darkBackgroundUrl'
+}
+
 function numberValue(key: keyof ThemeSettings): number | null {
   const value = theme.draft[key]
   return typeof value === 'number' ? value : null
@@ -343,10 +347,11 @@ watch(() => app.themeSettingsAccess, (access) => {
                     </span>
                   </label>
 
-                  <label
+                  <component
+                    :is="isBackgroundField(field.key) ? 'div' : 'label'"
                     v-else
                     class="settings-field"
-                    :class="{ 'settings-field--wide': field.wide }"
+                    :class="{ 'settings-field--wide': field.wide, 'settings-background-field': isBackgroundField(field.key) }"
                   >
                     <span>{{ field.label }}</span>
 
@@ -385,6 +390,7 @@ watch(() => app.themeSettingsAccess, (access) => {
                     <input
                       v-else
                       :type="field.kind === 'password' ? 'password' : 'text'"
+                      :aria-label="isBackgroundField(field.key) ? field.label : undefined"
                       :value="textValue(field.key)"
                       :disabled="!fieldEnabled(field)"
                       :autocomplete="field.kind === 'password' ? 'new-password' : 'off'"
@@ -394,22 +400,30 @@ watch(() => app.themeSettingsAccess, (access) => {
                     <small :class="{ 'is-error': issueFor(field.key) }">
                       {{ issueFor(field.key) ?? field.help }}
                     </small>
-                    <template v-if="field.key === 'lightBackgroundUrl' || field.key === 'darkBackgroundUrl'">
+                    <template v-if="isBackgroundField(field.key)">
                       <input
+                        class="settings-file-input"
                         type="file"
                         accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
                         :aria-label="field.key === 'lightBackgroundUrl' ? '选择亮色背景图片' : '选择暗色背景图片'"
                         :disabled="!fieldEnabled(field)"
                         @change="onImageUpload(field.key, $event)"
                       >
-                      <small>每张最多 800 KiB。选择后预览，使用右侧保存按钮写入本机或 CFSM。</small>
-                      <button type="button" :disabled="!fieldEnabled(field)" @click.prevent="inheritBackground(field.key)">
-                        使用后台上传背景
+                      <small>每张最多 800 KiB。选择后预览，保存后生效。</small>
+                      <button
+                        class="settings-inline-action settings-inline-action--accent"
+                        type="button"
+                        title="清空当前模式的自定义图片或地址，继承 CFSM 后台背景；保存后生效"
+                        :disabled="!fieldEnabled(field)"
+                        @click="inheritBackground(field.key)"
+                      >
+                        <AppIcon name="tabler:refresh" :size="14" />
+                        使用后台背景
                       </button>
                     </template>
                     <small v-if="field.note" class="settings-note">{{ field.note }}</small>
                     <small v-if="fieldState(field.key)" class="settings-state">{{ fieldState(field.key) }}</small>
-                  </label>
+                  </component>
                 </template>
               </div>
             </section>
