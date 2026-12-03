@@ -580,7 +580,7 @@ export function networkChartOption(context: LoadChartContext) {
     yAxis: {
       ...y,
       ...axisName(theme, '速度', [0, 40, 0, 0]),
-      axisLabel: { ...y.axisLabel, formatter: (value: number) => formatChartBytes(value) },
+      axisLabel: { ...y.axisLabel, formatter: (value: number) => speed(value) },
     },
     series: [
       line({ name: '下载', data: rows.map((row) => pick(row, (point) => point.networkInSpeed)), color: load.quinary }),

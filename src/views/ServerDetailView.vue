@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import { shouldIgnorePageShortcut } from '@/utils/keyboard'
 import { storeToRefs } from 'pinia'
 import { useRoute, useRouter } from 'vue-router'
 import AppHeader from '@/components/dashboard/AppHeader.vue'
@@ -264,6 +266,16 @@ function navigateNode(step: number): void {
   const next = (currentNodeIndex.value + step + size) % size
   openNode(detailNodes.value[next])
 }
+
+useEventListener('keydown', (event: KeyboardEvent) => {
+  if (route.name !== 'server-detail' || !canNavigateNodes.value || shouldIgnorePageShortcut(event)
+    || event.ctrlKey || event.metaKey || event.shiftKey) return
+  const previous = event.altKey ? event.key === 'ArrowLeft' : event.key === '['
+  const next = event.altKey ? event.key === 'ArrowRight' : event.key === ']'
+  if (!previous && !next) return
+  event.preventDefault()
+  navigateNode(previous ? -1 : 1)
+})
 
 function selectNode(event: Event): void {
   const value = event.target instanceof HTMLSelectElement ? event.target.value : ''
@@ -686,7 +698,7 @@ onUnmounted(() => detail.close())
                     </a>
                   </span>
                   <strong>{{ cpuText }}</strong>
-                  <div class="detail-cpu-tier" :title="cpuTierTitle">
+                  <AppTooltip as="div" class="detail-cpu-tier" :content="cpuTierTitle" tabindex="0">
                     <span class="detail-cpu-tier__letter" :class="`is-tier-${cpuBenchmarkRating.tier}`">
                       {{ cpuBenchmarkRating.tier }}
                     </span>
@@ -694,7 +706,7 @@ onUnmounted(() => detail.close())
                       <i :class="`is-tier-${cpuBenchmarkRating.tier}`" :style="{ width: `${cpuTierPercent}%` }" />
                     </div>
                     <span class="detail-cpu-tier__label">{{ cpuBenchmarkRating.label }}</span>
-                  </div>
+                  </AppTooltip>
                 </div>
                 <div class="detail-fact-grid" :class="hardwareItems.length <= 2 ? 'is-two' : 'is-three'">
                   <div v-for="item in hardwareItems" :key="item.label" class="detail-fact">

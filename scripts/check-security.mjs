@@ -8,7 +8,11 @@ const patterns = [
   /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})\b/,
   /\bAKIA[A-Z0-9]{16}\b/,
 ]
-const tracked = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean)
+function gitFiles(...args) {
+  return execFileSync('git', ['ls-files', ...args, '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean)
+}
+const deleted = new Set(gitFiles('--deleted'))
+const tracked = gitFiles('--cached', '--others', '--exclude-standard').filter((file) => !deleted.has(file))
 for (const file of tracked) {
   if (/(^|\/)\.env(?:\.|$)/.test(file) && !file.endsWith('.env.example')) throw new Error('Do not publish environment files: ' + file)
 }

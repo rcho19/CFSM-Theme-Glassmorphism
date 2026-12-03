@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { useEventListener } from '@vueuse/core'
+import { computed, nextTick, ref } from 'vue'
 import type { DashboardViewMode } from '@/types/glassmorphism'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import AppTabs from '@/components/ui/AppTabs.vue'
 import { ALL_GROUPS } from '@/domain/dashboard'
 import type { QuickControlKey } from '@/domain/theme-presentation'
 import type { IconName } from '@/constants/icons'
+import { shouldIgnorePageShortcut } from '@/utils/keyboard'
 
 /**
  * 对齐 Komari 首页控制行。
@@ -19,6 +21,7 @@ import type { IconName } from '@/constants/icons'
  */
 const props = defineProps<{
   query: string
+  active?: boolean
   group: string
   viewMode: DashboardViewMode
   groups: string[]
@@ -39,8 +42,14 @@ const emit = defineEmits<{
 }>()
 
 const searchFocused = ref(false)
+const searchInput = ref<HTMLInputElement>()
+const searchButton = ref<HTMLButtonElement>()
 // 与上游一致：无内容且未聚焦时只保留图标宽度，聚焦或有内容才展开。
 const searchExpanded = computed(() => searchFocused.value || props.query.length > 0)
+const searchQuery = computed({
+  get: () => props.query,
+  set: (value: string) => emit('update:query', value),
+})
 
 const groupTabs = computed(() => [
   { value: ALL_GROUPS, label: '全部节点' },
@@ -58,13 +67,33 @@ const quickLabels: Record<QuickControlKey, { icon: IconName, label: string }> = 
   expiring: { icon: 'tabler:calendar-exclamation', label: '即将到期' },
 }
 
-function inputValue(event: Event): string {
-  return event.target instanceof HTMLInputElement ? event.target.value : ''
+async function focusSearch(): Promise<void> {
+  searchFocused.value = true
+  await nextTick()
+  searchInput.value?.focus()
 }
 
-function clearSearch(): void {
+async function clearSearch(): Promise<void> {
   emit('update:query', '')
+  searchFocused.value = false
+  await nextTick()
+  searchButton.value?.focus()
 }
+
+function onSearchEscape(event: KeyboardEvent): void {
+  if (event.isComposing) return
+  event.preventDefault()
+  void clearSearch()
+}
+
+useEventListener('keydown', (event: KeyboardEvent) => {
+  if (!props.active || shouldIgnorePageShortcut(event) || event.altKey || event.shiftKey) return
+  const modified = event.ctrlKey || event.metaKey
+  if ((modified && event.key.toLowerCase() === 'k') || (!modified && event.key === '/')) {
+    event.preventDefault()
+    void focusSearch()
+  }
+})
 </script>
 
 <template>
@@ -135,26 +164,40 @@ function clearSearch(): void {
       </div>
 
       <div class="search-field" :class="{ 'is-expanded': searchExpanded }">
-        <AppIcon class="search-field__icon" name="tabler:search" :size="14" />
-        <input
-          type="search"
-          :value="query"
-          placeholder="搜索名称、分组、标签、地区、系统"
-          aria-label="搜索节点"
-          @input="emit('update:query', inputValue($event))"
-          @focus="searchFocused = true"
-          @blur="searchFocused = false"
-          @keydown.esc.prevent="clearSearch"
-        >
         <button
-          v-if="query"
+          v-if="!searchExpanded"
+          ref="searchButton"
+          class="search-field__open"
           type="button"
-          class="search-field__clear"
-          aria-label="清空搜索"
-          @click="clearSearch"
+          aria-label="展开搜索节点"
+          aria-keyshortcuts="/ Control+K Meta+K"
+          title="搜索节点（/ 或 Ctrl+K）"
+          @click="focusSearch"
         >
-          <AppIcon name="tabler:x" :size="14" />
+          <AppIcon name="tabler:search" :size="14" />
         </button>
+        <template v-else>
+          <AppIcon class="search-field__icon" name="tabler:search" :size="14" />
+          <input
+            ref="searchInput"
+            v-model="searchQuery"
+            type="search"
+            placeholder="名称 / 地区 / 厂商 / 2c 4g"
+            aria-label="搜索节点"
+            @focus="searchFocused = true"
+            @blur="searchFocused = false"
+            @keydown.esc="onSearchEscape"
+          >
+          <button
+            v-if="query"
+            type="button"
+            class="search-field__clear"
+            aria-label="清空搜索"
+            @click="clearSearch"
+          >
+            <AppIcon name="tabler:x" :size="14" />
+          </button>
+        </template>
       </div>
     </div>
   </section>

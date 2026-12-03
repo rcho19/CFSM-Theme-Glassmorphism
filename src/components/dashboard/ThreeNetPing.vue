@@ -123,7 +123,7 @@ function time(timestamp: number): string { return new Date(timestamp).toLocaleTi
 .three-net__loss-label { font-weight: 400; }
 .three-net__history { grid-column: 4; height: 18px; position: relative; touch-action: pan-y; }
 .three-net__history :deep(svg) { width: 100%; height: 100%; }
-.three-net__tooltip { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); z-index: 40; width: max-content; max-width: 190px; padding: 6px; background: var(--ink); color: var(--background); border-radius: 5px; pointer-events: none; line-height: 1.4; }
+.three-net__tooltip { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); z-index: 40; max-width: 190px; pointer-events: none; }
 .three-net__bars { display: flex; gap: 1px; height: 12px; }
 .three-net__bars > span { flex: 1; min-width: 0; background: currentColor; border-radius: 1px; }
 .three-net__bars > .is-empty { opacity: .15; }

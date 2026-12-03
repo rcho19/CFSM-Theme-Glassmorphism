@@ -329,6 +329,7 @@ probe 三态、多 API Base、主题设置、Earth 三 renderer 与点击路径�
 
 - **总览卡片**：去掉 CFSM 自创标题区，`OverviewCards` 的根即 `general-stage__cards` 所在的 12 栅格；卡片为 `span 4` 单元，标签左上 / 图标右上 / 数值与单位基线对齐。
 - **节点卡片与列表**：`ServerCard` 按 Komari 区块顺序重建；`ServerList` 由语义化表格改为栅格行与十列契约，「信息」列受 `nodeListMetadataEnabled` 控制。两者继续只消费 `GlassServer`，不解析 wire payload。
+- **v3.4.5 列表与搜索**：`ServerList` 管理列头排序、按需虚拟滚动及指标提示。搜索规则由 `domain/node-search.ts` 编译，首页列表和快捷筛选计数共享同一分组内的匹配结果。两者均消费已有字段与可见性配置。
 - **图标体系**：新增 `src/constants/icons.ts`（构建期内联的 Tabler / IconPark 路径）与 `src/components/ui/AppIcon.vue`。`PresentationCard.icon` 由字符占位改为 `IconName`。运行时不访问外部图标 CDN——这是自托管与严格 CSP 环境下必要的交付方式差异。
 - **静态资源约定**：`src/utils/os-icon.ts` 对照 CFSM 官方 `osIcon.js` 的关键字映射，OS 图标使用默认皮肤的 `/os-icons/<filename>`；旗帜沿用 `/flags/<code>.svg`。两者都不打包进主题。
 - **价格与流量可见性**：`GlassServer` 新增 `showPrice`；卡片与列表同时遵守主题级 `hidePriceWhenLoggedOut` 与每台节点的 `showPrice` / `showTraffic`，与详情页口径一致。

@@ -73,10 +73,12 @@
  */
 :root {
   --background: oklch(0.935 0.015 252);
+  --border: oklch(0.92 0.004 286.32);
 }
 
 :root[data-theme='dark'] {
   --background: oklch(0.141 0.005 285.823);
+  --border: oklch(1 0 0 / 10%);
 }
 
 /* 色觉友好模式下叠加纹理，使等级不只靠颜色区分。 */
@@ -543,26 +545,39 @@ a {
   min-width: 0;
 }
 
-.app-tooltip__bubble {
+.app-tooltip__bubble,
+.three-net__tooltip {
   z-index: 120;
   width: max-content;
   max-width: min(260px, calc(100vw - 24px));
-  padding: 7px 9px;
-  border: 1px solid var(--glass-border);
+  padding: 4px 8px;
+  border: 1px solid var(--glass-light-border, rgb(226 232 240 / 85%));
   border-radius: 8px;
-  color: var(--ink);
-  background: var(--glass-strong);
-  box-shadow: var(--shadow-soft);
+  color: var(--glass-light-text, #0f172a);
+  background: var(--glass-light-card-hover, rgb(248 250 252 / 90%));
+  box-shadow: 0 8px 24px rgb(15 23 42 / 16%);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.45;
   white-space: pre-line;
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  overflow-wrap: anywhere;
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+}
+
+[data-theme='dark'] :is(.app-tooltip__bubble, .three-net__tooltip) {
+  border-color: var(--glass-dark-border, rgb(255 255 255 / 18%));
+  color: var(--glass-dark-text, #f8fafc);
+  background: var(--glass-dark-card-hover, rgb(15 23 42 / 92%));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 48%);
 }
 
 .app-tooltip__arrow {
-  fill: var(--glass-strong);
+  fill: var(--glass-light-card-hover, rgb(248 250 252 / 90%));
+}
+
+[data-theme='dark'] .app-tooltip__arrow {
+  fill: var(--glass-dark-card-hover, rgb(15 23 42 / 92%));
 }
 
 .app-tabs__list {
@@ -1389,14 +1404,29 @@ a {
   transition: width 180ms ease;
 }
 
-.search-field .app-icon {
+.search-field__icon {
   position: absolute;
   left: 9px;
   color: var(--faint);
+  pointer-events: none;
+}
+
+.search-field__open,
+.search-field__clear {
+  display: grid;
+  height: 100%;
+  flex: 0 0 32px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--ink);
 }
 
 .search-field input {
   width: 100%;
+  min-width: 0;
   height: 100%;
   padding: 0 9px 0 30px;
   border: 0;
@@ -1410,9 +1440,12 @@ a {
   color: transparent;
 }
 
-.search-field:focus-within,
 .search-field.is-expanded {
-  width: min(240px, 32vw);
+  width: min(240px, calc(100vw - 134px));
+}
+
+.search-field input::-webkit-search-cancel-button {
+  display: none;
 }
 
 .search-field:focus-within input::placeholder,
@@ -2305,10 +2338,22 @@ a {
  */
 .node-list {
   min-width: 0;
-  margin: -4px;
-  padding: 4px;
   overflow-x: auto;
   overflow-y: hidden;
+  border: 1px solid var(--glass-light-border, rgb(226 232 240 / 72%));
+  border-radius: calc(var(--radius) + 4px);
+  color: var(--glass-light-text, var(--ink));
+  background: var(--glass-light-card, rgb(241 245 249 / 80%));
+  box-shadow: var(--glass-light-shadow, 0 8px 28px rgb(15 23 42 / 14%));
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+}
+
+[data-theme='dark'] .node-list {
+  border-color: var(--glass-dark-border, rgb(255 255 255 / 16%));
+  color: var(--glass-dark-text, var(--ink));
+  background: var(--glass-dark-card, rgb(10 14 22 / 84%));
+  box-shadow: var(--glass-dark-shadow, 0 8px 30px rgb(0 0 0 / 48%));
 }
 
 .node-list__inner {
@@ -2316,26 +2361,30 @@ a {
   width: 100%;
   min-width: fit-content;
   flex-direction: column;
-  gap: 4px;
+}
+
+.node-list__viewport {
+  max-height: min(72vh, 54rem);
 }
 
 .node-list__head {
   display: grid;
   align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  /* Komari NodeList 表头与行使用 rounded-lg（8px）。 */
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--glass) 70%, transparent);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 60%, transparent);
+  background: rgb(100 116 139 / 8%);
+}
+
+[data-theme='dark'] .node-list__head {
+  background: rgb(255 255 255 / 4%);
 }
 
 .node-list__heading {
   overflow: hidden;
   color: var(--muted);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   letter-spacing: 0.02em;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2345,6 +2394,23 @@ a {
   text-align: center;
 }
 
+.node-list__heading button {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+
+.node-list__heading button:hover {
+  color: var(--ink);
+}
+
+.node-list__sort-arrow {
+  color: var(--selection);
+}
+
 .node-list__row {
   display: flex;
   height: 64px;
@@ -2352,25 +2418,31 @@ a {
   max-height: 64px;
   flex-direction: column;
   justify-content: center;
-  padding: 0 10px;
-  overflow: hidden;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--glass) 40%, transparent);
-  box-shadow: 0 0 0 2px transparent;
+  padding: 0 12px;
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 40%, transparent);
   cursor: pointer;
-  transition: background-color 180ms ease, box-shadow 180ms ease;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  transition: background-color 150ms ease;
+}
+
+.node-list__row:nth-child(even) {
+  background: rgb(100 116 139 / 2.5%);
+}
+
+[data-theme='dark'] .node-list__row:nth-child(even) {
+  background: rgb(255 255 255 / 2%);
 }
 
 .node-list__row:hover,
 .node-list__row:focus-visible {
-  background: color-mix(in srgb, var(--glass) 70%, transparent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--muted) 10%, transparent);
+  background: rgb(100 116 139 / 8%);
 }
 
-.node-list__row--offline {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 10%, transparent);
+[data-theme='dark'] .node-list__row:is(:hover, :focus-visible) {
+  background: rgb(255 255 255 / 6%);
+}
+
+.node-list__row--offline:not(:hover, :focus-visible) {
+  background-color: color-mix(in oklab, var(--destructive) 4%, transparent);
 }
 
 /*
@@ -2424,7 +2496,7 @@ a {
 .node-list__cells {
   display: grid;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   overflow: hidden;
 }
 
@@ -2492,7 +2564,7 @@ a {
   display: flex;
   max-height: 44px;
   align-items: center;
-  flex-flow: row wrap;
+  flex-flow: row nowrap;
   gap: 4px;
   overflow: hidden;
 }
@@ -2517,6 +2589,16 @@ a {
   flex: none;
   border-radius: 2px;
   object-fit: cover;
+}
+
+.node-list__badge-tooltip:has(img) {
+  flex-shrink: 0;
+}
+
+.node-list__badge .app-icon,
+.node-metric__label .app-icon,
+.node-metric__value {
+  flex-shrink: 0;
 }
 
 .node-list__badge span {
@@ -2741,13 +2823,8 @@ a {
     align-items: stretch;
     flex-direction: column;
   }
-
   .dashboard-controls__filters {
     width: 100%;
-  }
-
-  .dashboard-controls__actions {
-    justify-content: flex-start;
   }
 }
 
@@ -2772,11 +2849,6 @@ a {
 
   .dashboard-controls__actions {
     flex-wrap: wrap;
-  }
-
-  .search-field {
-    width: calc(100% - 116px);
-    flex: 1 1 220px;
   }
 
   .result-count {
@@ -2897,8 +2969,7 @@ a {
   .app-header--scrolled,
   .overview-card,
   .node-card,
-  .node-list__row,
-  .node-list__head,
+  .node-list,
   .notice {
     background: var(--page-soft);
   }

@@ -26,10 +26,11 @@ import {
 defineOptions({ inheritAttrs: false })
 
 withDefaults(defineProps<{
-  content: string
+  content?: string
   placement?: 'top' | 'bottom' | 'left' | 'right'
   as?: string
 }>(), {
+  content: '',
   placement: 'top',
   as: 'span',
 })
@@ -37,7 +38,7 @@ withDefaults(defineProps<{
 
 <template>
   <TooltipProvider :delay-duration="0">
-    <TooltipRoot data-slot="tooltip">
+    <TooltipRoot data-slot="tooltip" :disabled="!content">
       <TooltipTrigger :as="as" data-slot="tooltip-trigger" class="app-tooltip" v-bind="$attrs">
         <slot />
       </TooltipTrigger>

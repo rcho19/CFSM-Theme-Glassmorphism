@@ -195,7 +195,7 @@ function statItems(task: PingTask): Array<{ label: string, value: string }> {
     { label: '最小', value: ms(stats.min) },
     { label: '最大', value: ms(stats.max) },
     { label: '平均', value: ms(stats.avg) },
-    { label: '最新', value: ms(stats.latest) },
+    { label: '最新', value: ms(stats.latest) ?? '-' },
     { label: 'P50', value: ms(stats.p50) },
     { label: 'P99', value: ms(stats.p99) },
     { label: '波动率', value: stats.ratio === null ? null : stats.ratio.toFixed(2) },

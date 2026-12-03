@@ -85,6 +85,15 @@ describe('probe statistics', () => {
     expect(stats.stddev).toBeCloseTo(Math.sqrt(200 / 3))
   })
 
+  it.each([null, false, undefined, 0])('uses the newest sample (%s) without falling back to an earlier success', (latest) => {
+    const points = normalizeHistory([
+      { timestamp: START + MINUTE, ping_ct: latest, ping_cu: 12 },
+      { timestamp: START, ping_ct: 35, ping_cu: 9 },
+    ])
+    expect(probeStats(points, 'ct').latest).toBe(latest === 0 ? 0 : null)
+    expect(probeStats(points, 'cu').latest).toBe(12)
+  })
+
   it('reports no loss rather than 0 when the loss column has no numeric sample', () => {
     const points = normalizeHistory([{ timestamp: START, ping_cu: 12, loss_cu: null }])
     expect(probeStats(points, 'cu')).toMatchObject({ avg: 12, loss: null })

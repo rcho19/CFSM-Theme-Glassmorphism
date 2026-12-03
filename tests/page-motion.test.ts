@@ -134,15 +134,15 @@ describe('接线与样式', () => {
 
   it('首页保留视图状态，离开释放全量订阅，返回先补快照再重建连接', () => {
     expect(home).toContain("defineOptions({ name: 'HomeView' })")
-    expect(home).toMatch(/onActivated\(async \(\) => \{[\s\S]*?await refreshRest\(\)[\s\S]*?if \(viewActive && expectedActivation === activationRevision\) realtime.start\(refreshRest\)/)
+    expect(home).toMatch(/onActivated\(async \(\) => \{[\s\S]*?await refreshRest\(\)[\s\S]*?if \(viewActive\.value && expectedActivation === activationRevision\) realtime.start\(refreshRest\)/)
     // 离开首页即释放订阅，并使在途恢复失效，不能在详情页重新打开全量连接。
-    expect(home).toMatch(/onDeactivated\(\(\) => \{\n\s+viewActive = false\n\s+activationRevision \+= 1\n\s+realtime.stop\(\)/)
+    expect(home).toMatch(/onDeactivated\(\(\) => \{\n\s+viewActive\.value = false\n\s+activationRevision \+= 1\n\s+realtime.stop\(\)/)
     expect(home).toContain('onUnmounted(() => realtime.stop())')
   })
 
   it('首页在后台时不改网页标题', () => {
     // KeepAlive 保留的首页侦听仍在运行：停留详情页期间配置重读、站点名变化，不能把详情页的标题改掉。
-    expect(home).toMatch(/watch\(siteTitle, \(title\) => \{\n\s+if \(title && viewActive\) document\.title = title\n\}, \{ immediate: true \}\)/)
+    expect(home).toMatch(/watch\(siteTitle, \(title\) => \{\n\s+if \(title && viewActive\.value\) document\.title = title\n\}, \{ immediate: true \}\)/)
   })
 
   it('卡片进场改为 TransitionGroup，数值与上游一致', () => {
@@ -180,7 +180,8 @@ describe('接线与样式', () => {
     expect(home).toContain(':motion="!theme.runtime.disablePageAnimation"')
     // 行 key 只含分组（Komari getRowTransitionKey）：快捷筛选、实时数据与排序不换 key。
     expect(list).toContain('return `${props.transitionKey}-${server.key}`')
-    expect(list).toMatch(/<TransitionGroup\n\s+:appear="rowTransition"\n\s+:css="rowTransition"\n\s+name="node-row-switch"\n\s+>/)
+    expect(list).toMatch(/<TransitionGroup[\s\S]*?:appear="rowTransition"\s+:css="rowTransition"\s+:name="rowTransition \? 'node-row-switch' : undefined"/)
+    expect(list).toContain('useVirtualList(virtualSource')
     // 超过 30 行上游改用虚拟列表、不做行过渡；关闭页面动画时同样不做。
     expect(list).toContain('const rowTransition = computed(() => props.motion && props.servers.length <= 30)')
     expect(list).toContain("'--node-row-delay': `${index * 35}ms`")

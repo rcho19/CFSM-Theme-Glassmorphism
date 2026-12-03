@@ -21,6 +21,7 @@ import {
   type RateView,
 } from '@/domain/finance'
 import { summarizeResource } from '@/domain/dashboard'
+import { parseTrafficLimitBytes } from '@/domain/traffic-limit'
 import { parseSettingKeys, type ThemeSettings } from '@/theme/settings'
 import type { CfsmServer } from '@/types/cfsm'
 import type { GlassServer } from '@/types/glassmorphism'
@@ -288,15 +289,7 @@ export function isExpiring(server: GlassServer, days: number, now = Date.now()):
   return remaining !== null && remaining <= Math.max(1, days)
 }
 
-export function parseTrafficLimitBytes(value: string | null): number | null {
-  const match = value?.trim().match(/^(\d+(?:\.\d+)?)\s*(b|kb|kib|mb|mib|gb|gib|tb|tib)?$/i)
-  if (!match) return null
-  const amount = Number(match[1])
-  if (!Number.isFinite(amount) || amount <= 0) return null
-  const unit = (match[2] ?? 'gb').toLowerCase()
-  const power: Record<string, number> = { b: 0, kb: 1, kib: 1, mb: 2, mib: 2, gb: 3, gib: 3, tb: 4, tib: 4 }
-  return amount * (1024 ** (power[unit] ?? 3))
-}
+export { parseTrafficLimitBytes } from '@/domain/traffic-limit'
 
 export function trafficUsageBytes(
   received: number | null,
@@ -609,6 +602,10 @@ function gpuUtilization(server: GlassServer): number | null {
 const CLOCK_TIME_FORMAT = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
 const CLOCK_DATE_FORMAT = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' })
 
+export function currentTimeCard(now: number): PresentationCard {
+  return { key: 'currentTime', icon: 'tabler:clock', label: '当前时间', value: CLOCK_TIME_FORMAT.format(now), hint: CLOCK_DATE_FORMAT.format(now) }
+}
+
 /** 按出现次数降序的取值分布，对应 Komari `getDistribution`。 */
 function distribution(values: Array<string | null>): Array<{ label: string, count: number }> {
   const counters = new Map<string, number>()
@@ -782,7 +779,7 @@ export function buildGeneralCards(
 
   const values: Record<GeneralCardKey, PresentationCard | null> = {
     ...financeCards(finance),
-    currentTime: { key: 'currentTime', icon: 'tabler:clock', label: '当前时间', value: CLOCK_TIME_FORMAT.format(now), hint: CLOCK_DATE_FORMAT.format(now) },
+    currentTime: currentTimeCard(now),
     memory: usageCard('memory', 'icon-park-outline:memory', '内存用量', memory),
     disk: usageCard('disk', 'tabler:server-2', '硬盘用量', disk),
     totalTraffic: totalTraffic === null ? null : { key: 'totalTraffic', icon: 'tabler:download', label: '累计流量', value: totalTrafficSplit.value, unit: totalTrafficSplit.unit, hint: `↑ ${formatDisplayBytes(trafficUp)}\n↓ ${formatDisplayBytes(trafficDown)}${missingTrafficCount > 0 ? `\n部分 · ${missingTrafficCount} 台缺少流量数据，未计入` : ''}` },

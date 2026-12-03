@@ -86,7 +86,6 @@ const {
           ref="videoRef"
           class="dynamic-background__video"
           :src="currentUrl"
-          autoplay
           loop
           muted
           preload="auto"

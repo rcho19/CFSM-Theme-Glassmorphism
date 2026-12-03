@@ -4,6 +4,7 @@ import type { GlassServer } from '@/types/glassmorphism'
 import type { NodeCardSize } from '@/theme/settings'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import AppProgressThin from '@/components/ui/AppProgressThin.vue'
+import AppTooltip from '@/components/ui/AppTooltip.vue'
 import ThreeNetPing from '@/components/dashboard/ThreeNetPing.vue'
 import { resolveRegionCoordinates } from '@/domain/advanced-tools'
 import { probeSeriesFor, windowAverage, type ProbeSeriesMap } from '@/domain/probe-window'
@@ -74,7 +75,7 @@ const trafficPercent = computed(() => trafficDisplayPercent(trafficView.value))
 const trafficTone = computed(() => trafficTextTone(trafficPercent.value))
 const trafficCritical = computed(() => trafficPercent.value !== null && trafficPercent.value >= 95)
 
-/** 上游内存格挂 `Swap 已用 … / 总计 …` 的 title；CFSM 没有上报 Swap 时不挂，不写成 0。 */
+/** CFSM 没有上报 Swap 时隐藏提示。 */
 const swapTooltip = computed(() => {
   const { used, total } = props.server.swap
   if (used === null) return undefined
@@ -361,7 +362,7 @@ function hideMissingImage(event: Event): void {
             <AppProgressThin :percentage="server.cpu" :status="usageStatus(server.cpu)" />
           </div>
 
-          <div class="node-metric" :title="swapTooltip">
+          <AppTooltip as="div" class="node-metric" :content="swapTooltip" :tabindex="swapTooltip ? 0 : undefined" @keydown.stop>
             <div class="node-metric__head">
               <span class="node-metric__label node-metric__label--memory" role="img" title="内存" aria-label="内存">
                 <AppIcon name="icon-park-outline:memory" :size="12" />
@@ -369,7 +370,7 @@ function hideMissingImage(event: Event): void {
               <span class="node-metric__value">{{ formatPercent(memoryPercent) }}</span>
             </div>
             <AppProgressThin :percentage="memoryPercent" :status="usageStatus(memoryPercent)" />
-          </div>
+          </AppTooltip>
 
           <div class="node-metric__hint">
             {{ formatDisplayMebibytes(server.memory.used) }}
@@ -408,7 +409,7 @@ function hideMissingImage(event: Event): void {
           </div>
         </div>
 
-        <div class="node-metric" :title="swapTooltip">
+        <AppTooltip as="div" class="node-metric" :content="swapTooltip" :tabindex="swapTooltip ? 0 : undefined" @keydown.stop>
           <div class="node-metric__head">
             <span class="node-metric__label node-metric__label--memory">
               <AppIcon name="icon-park-outline:memory" :size="13" /><span>内存</span>
@@ -421,7 +422,7 @@ function hideMissingImage(event: Event): void {
             /
             {{ formatDisplayMebibytes(server.memory.total) }}
           </div>
-        </div>
+        </AppTooltip>
 
         <div class="node-metric">
           <div class="node-metric__head">

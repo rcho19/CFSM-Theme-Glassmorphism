@@ -5,13 +5,10 @@ import type {
   GlassServer,
   GlassServerGroup,
 } from '@/types/glassmorphism'
+import { compileNodeSearch, type NodeSearchOptions } from '@/domain/node-search'
 
 export const ALL_GROUPS = '__all__'
 export const UNGROUPED_LABEL = '未分组'
-
-function normalizedText(value: string): string {
-  return value.normalize('NFKC').trim().toLocaleLowerCase('zh-CN')
-}
 
 export function displayGroup(server: GlassServer): string {
   return server.group.trim() || UNGROUPED_LABEL
@@ -31,36 +28,18 @@ export function filterServers(
   query: string,
   group = ALL_GROUPS,
   favoriteKeys?: ReadonlySet<string>,
+  options: NodeSearchOptions = {},
 ): GlassServer[] {
-  const terms = normalizedText(query).split(/\s+/).filter(Boolean)
+  const matches = compileNodeSearch(query, options)
 
   return servers.filter((server) => {
     if (group !== ALL_GROUPS && displayGroup(server) !== group) return false
     if (favoriteKeys && !favoriteKeys.has(server.key)) return false
-    if (terms.length === 0) return true
-
-    const searchable = [
-      server.id,
-      server.name,
-      server.group,
-      server.region,
-      server.cpuInfo,
-      server.operatingSystem,
-      server.architecture,
-      server.kernelVersion,
-      server.agentVersion,
-      server.sourceLabel,
-      ...server.tags,
-    ]
-      .filter((value): value is string => typeof value === 'string' && value.length > 0)
-      .map(normalizedText)
-      .join('\n')
-
-    return terms.every((term) => searchable.includes(term))
+    return matches(server)
   })
 }
 
-function compareNullable(
+export function compareNullable(
   left: number | null,
   right: number | null,
   direction: 1 | -1,

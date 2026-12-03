@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { useVirtualList } from '@vueuse/core'
+import { computed, ref, watch } from 'vue'
 import type { GlassServer } from '@/types/glassmorphism'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import AppProgressThin from '@/components/ui/AppProgressThin.vue'
+import AppTooltip from '@/components/ui/AppTooltip.vue'
+import { compareNullable } from '@/domain/dashboard'
 import type { IconName } from '@/constants/icons'
 import { resolveRegionCoordinates } from '@/domain/advanced-tools'
 import { windowAverage } from '@/domain/probe-window'
@@ -12,12 +15,14 @@ import {
   trafficDisplay,
   trafficDisplayPercent,
   trafficHeadText,
+  trafficRatioText,
 } from '@/domain/theme-presentation'
 import { flagUrl, hideMissingFlag } from '@/utils/flags'
 import { osDisplayName, osIconUrl } from '@/utils/os-icon'
 import { trafficStatus, usageStatus } from '@/utils/progress-status'
 import {
   formatDisplayPrice,
+  formatDisplayMebibytes,
   formatDisplaySpeed,
   formatLatency,
   formatPercent,
@@ -47,6 +52,8 @@ const props = defineProps<{
   priceVisible: boolean
   /** 当前分组：与 Komari NodeList 的 `transitionKey` 一样并入行 key。 */
   transitionKey: string
+  sortResetKey?: string
+  offlineLast?: boolean
   /** 页面动画开关（主题设置「禁用页面动画」的反面）。 */
   motion: boolean
 }>()
@@ -56,24 +63,27 @@ const emit = defineEmits<{
   toggleFavorite: [key: string]
 }>()
 
+type SortColumn = 'name' | 'uptime' | 'cpu' | 'mem' | 'disk' | 'traffic' | 'rate'
+
 interface ListColumn {
   key: string
   label: string
   width: string
   center?: boolean
+  sort?: SortColumn
 }
 
 const BASE_COLUMNS: readonly ListColumn[] = [
   { key: 'status', label: '状态', width: '40px', center: true },
   { key: 'os', label: '系统', width: '44px', center: true },
-  { key: 'name', label: '节点', width: 'minmax(180px, 0.85fr)' },
-  { key: 'metadata', label: '信息', width: 'minmax(240px, 1.1fr)' },
-  { key: 'uptime', label: '运行时间', width: '116px' },
-  { key: 'cpu', label: 'CPU', width: '100px' },
-  { key: 'mem', label: '内存', width: '100px' },
-  { key: 'disk', label: '硬盘', width: '100px' },
-  { key: 'traffic', label: '流量', width: '104px' },
-  { key: 'rate', label: '速率', width: '88px' },
+  { key: 'name', label: '节点', width: 'minmax(180px, 0.9fr)', sort: 'name' },
+  { key: 'metadata', label: '信息', width: 'minmax(230px, 1.1fr)' },
+  { key: 'uptime', label: '运行时间', width: '116px', sort: 'uptime' },
+  { key: 'cpu', label: 'CPU', width: '96px', sort: 'cpu' },
+  { key: 'mem', label: '内存', width: '96px', sort: 'mem' },
+  { key: 'disk', label: '硬盘', width: '96px', sort: 'disk' },
+  { key: 'traffic', label: '流量', width: '100px', sort: 'traffic' },
+  { key: 'rate', label: '速率', width: '92px', sort: 'rate' },
 ]
 
 const columns = computed(() => BASE_COLUMNS.filter(
@@ -86,6 +96,70 @@ const gridStyle = computed(() => ({
 function ratio(used: number | null, total: number | null): number | null {
   if (used === null || total === null || total <= 0) return null
   return Math.min(100, Math.max(0, (used / total) * 100))
+}
+
+const sortColumn = ref<SortColumn>()
+const direction = ref<1 | -1>(1)
+watch(() => props.sortResetKey, () => { sortColumn.value = undefined })
+
+function toggleSort(key: SortColumn): void {
+  direction.value = sortColumn.value === key && direction.value === 1 ? -1 : 1
+  sortColumn.value = key
+}
+
+function metric(server: GlassServer, key: Exclude<SortColumn, 'name'>): number | null {
+  switch (key) {
+    case 'uptime': return server.bootTime === null ? null : -server.bootTime
+    case 'cpu': return server.cpu
+    case 'mem': return ratio(server.memory.used, server.memory.total)
+    case 'disk': return ratio(server.disk.used, server.disk.total)
+    case 'traffic': return trafficPercent(server)
+    case 'rate': {
+      const { inSpeed, outSpeed } = server.network
+      return inSpeed === null && outSpeed === null ? null : (inSpeed ?? 0) + (outSpeed ?? 0)
+    }
+  }
+}
+
+const sortedServers = computed(() => {
+  const key = sortColumn.value
+  if (!key) return props.servers
+  return [...props.servers].sort((left, right) => {
+    if (props.offlineLast && left.online !== right.online) return left.online ? -1 : 1
+    return key === 'name'
+      ? left.name.localeCompare(right.name, 'zh-CN', { numeric: true }) * direction.value
+      : compareNullable(metric(left, key), metric(right, key), direction.value)
+  })
+})
+
+const virtualized = computed(() => sortedServers.value.length > 30)
+const virtualSource = computed(() => virtualized.value ? sortedServers.value : [])
+const { list: virtualRows, containerProps, wrapperProps, scrollTo } = useVirtualList(virtualSource, {
+  itemHeight: 64,
+  overscan: 8,
+})
+const rows = computed(() => virtualized.value
+  ? virtualRows.value
+  : sortedServers.value.map((data, index) => ({ data, index })))
+watch([sortColumn, direction, virtualized, () => props.sortResetKey], () => {
+  if (virtualized.value && containerProps.ref.value) scrollTo(0)
+}, { flush: 'post' })
+
+function ariaSort(key?: SortColumn): 'ascending' | 'descending' | 'none' | undefined {
+  if (!key) return undefined
+  if (key !== sortColumn.value) return 'none'
+  return direction.value === 1 ? 'ascending' : 'descending'
+}
+
+function resourceDetails(resource: GlassServer['memory']): string {
+  return `${formatDisplayMebibytes(resource.used)} / ${formatDisplayMebibytes(resource.total)}`
+}
+
+function memoryDetails(server: GlassServer): string {
+  const memory = resourceDetails(server.memory)
+  return server.swap.total !== null && server.swap.total > 0
+    ? `${memory}\nSwap ${resourceDetails(server.swap)}`
+    : memory
 }
 
 function regionCode(server: GlassServer): string | null {
@@ -202,152 +276,167 @@ function hideMissingImage(event: Event): void {
   <div class="node-list">
     <div class="node-list__inner">
       <div class="node-list__head" :style="gridStyle" role="row">
-        <span
+        <div
           v-for="column in columns"
           :key="column.key"
           class="node-list__heading"
           :class="{ 'node-list__heading--center': column.center }"
           role="columnheader"
+          :aria-sort="ariaSort(column.sort)"
         >
-          {{ column.label }}
-        </span>
+          <button v-if="column.sort" type="button" @click="toggleSort(column.sort)">
+            {{ column.label }}
+            <span v-if="column.sort === sortColumn" class="node-list__sort-arrow" aria-hidden="true">{{ direction === 1 ? '↑' : '↓' }}</span>
+          </button>
+          <template v-else>
+            {{ column.label }}
+          </template>
+        </div>
       </div>
 
-      <TransitionGroup
-        :appear="rowTransition"
-        :css="rowTransition"
-        name="node-row-switch"
-      >
-        <div
-          v-for="(server, index) in servers"
-          :key="rowTransitionKey(server)"
-          v-memo="[
-            server,
-            index,
-            favoriteKeys.has(server.key),
-            showSource,
-            metadataEnabled,
-            metadataFields,
-            customTagsVisible,
-            providerAliases,
-            priceVisible,
-          ]"
-          class="node-list__row"
-          :class="{ 'node-list__row--offline': !server.online }"
-          :style="rowStyle(index)"
-          role="button"
-          tabindex="0"
-          :aria-label="`查看节点 ${server.name} 详情`"
-          @click="emit('open', server)"
-          @keydown="handleRowKeydown($event, server)"
+      <div v-bind="virtualized ? containerProps : {}" :class="{ 'node-list__viewport': virtualized }">
+        <TransitionGroup
+          :tag="virtualized ? 'div' : undefined"
+          :style="virtualized ? wrapperProps.style : undefined"
+          :appear="rowTransition"
+          :css="rowTransition"
+          :name="rowTransition ? 'node-row-switch' : undefined"
         >
-          <div class="node-list__cells" :style="gridStyle">
-            <div class="node-list__cell node-list__cell--center">
-              <span class="node-status-wrap" aria-hidden="true">
-                <span
-                  class="node-status"
-                  :class="server.online ? 'node-status--online' : 'node-status--offline'"
-                />
-                <span
-                  class="node-status-pulse"
-                  :class="server.online ? 'node-status-pulse--online' : 'node-status-pulse--offline'"
-                />
-              </span>
-            </div>
+          <div
+            v-for="{ data: server, index } in rows"
+            :key="rowTransitionKey(server)"
+            v-memo="[
+              server,
+              index,
+              favoriteKeys.has(server.key),
+              showSource,
+              metadataEnabled,
+              metadataFields,
+              customTagsVisible,
+              providerAliases,
+              priceVisible,
+            ]"
+            class="node-list__row"
+            :class="{ 'node-list__row--offline': !server.online }"
+            :style="rowStyle(index)"
+            role="button"
+            tabindex="0"
+            :aria-label="`查看节点 ${server.name} 详情`"
+            @click="emit('open', server)"
+            @keydown="handleRowKeydown($event, server)"
+          >
+            <div class="node-list__cells" :style="gridStyle">
+              <div class="node-list__cell node-list__cell--center">
+                <span class="node-status-wrap" aria-hidden="true">
+                  <span
+                    class="node-status"
+                    :class="server.online ? 'node-status--online' : 'node-status--offline'"
+                  />
+                  <span
+                    class="node-status-pulse"
+                    :class="server.online ? 'node-status-pulse--online' : 'node-status-pulse--offline'"
+                  />
+                </span>
+              </div>
 
-            <div class="node-list__cell node-list__cell--center">
-              <img
-                class="node-list__os"
-                :src="osIconUrl(server.operatingSystem)"
-                :alt="osDisplayName(server.operatingSystem)"
-                :title="server.operatingSystem ?? osDisplayName(server.operatingSystem)"
-                @error="hideMissingImage"
-              >
-            </div>
-
-            <div class="node-list__cell node-list__cell--name">
-              <div class="node-list__identity">
+              <div class="node-list__cell node-list__cell--center">
                 <img
-                  v-if="regionCode(server)"
-                  class="node-list__flag"
-                  :src="flagUrl(regionCode(server) as string)"
-                  :alt="server.region ?? ''"
-                  @error="hideMissingFlag"
+                  class="node-list__os"
+                  :src="osIconUrl(server.operatingSystem)"
+                  :alt="osDisplayName(server.operatingSystem)"
+                  :title="server.operatingSystem ?? osDisplayName(server.operatingSystem)"
+                  @error="hideMissingImage"
                 >
-                <span class="node-list__name" :title="server.name">{{ server.name }}</span>
-                <button
-                  type="button"
-                  class="favorite-button"
-                  :class="{ 'is-favorite': favoriteKeys.has(server.key) }"
-                  :aria-label="favoriteKeys.has(server.key) ? `取消收藏 ${server.name}` : `收藏 ${server.name}`"
-                  :title="favoriteKeys.has(server.key) ? '取消收藏' : '收藏节点'"
-                  @click.stop="emit('toggleFavorite', server.key)"
+              </div>
+
+              <div class="node-list__cell node-list__cell--name">
+                <div class="node-list__identity">
+                  <img
+                    v-if="regionCode(server)"
+                    class="node-list__flag"
+                    :src="flagUrl(regionCode(server) as string)"
+                    :alt="server.region ?? ''"
+                    @error="hideMissingFlag"
+                  >
+                  <span class="node-list__name" :title="server.name">{{ server.name }}</span>
+                  <button
+                    type="button"
+                    class="favorite-button"
+                    :class="{ 'is-favorite': favoriteKeys.has(server.key) }"
+                    :aria-label="favoriteKeys.has(server.key) ? `取消收藏 ${server.name}` : `收藏 ${server.name}`"
+                    :title="favoriteKeys.has(server.key) ? '取消收藏' : '收藏节点'"
+                    @click.stop="emit('toggleFavorite', server.key)"
+                    @keydown.stop
+                  >
+                    <AppIcon :name="favoriteKeys.has(server.key) ? 'tabler:star-filled' : 'tabler:star'" :size="13" />
+                  </button>
+                </div>
+                <span v-if="priceText(server)" class="node-list__sub">{{ priceText(server) }}</span>
+              </div>
+
+              <div v-if="metadataEnabled" class="node-list__cell node-list__cell--metadata">
+                <AppTooltip
+                  v-for="badge in metadataBadges(server)"
+                  :key="badge.key"
+                  class="node-list__badge-tooltip"
+                  :content="badge.title ?? badge.value"
+                  tabindex="0"
                   @keydown.stop
                 >
-                  <AppIcon :name="favoriteKeys.has(server.key) ? 'tabler:star-filled' : 'tabler:star'" :size="13" />
-                </button>
+                  <span class="node-list__badge">
+                    <img v-if="badge.flag" :src="badge.flag" alt="" @error="hideMissingFlag">
+                    <AppIcon v-else-if="badge.icon" :name="badge.icon" :size="12" />
+                    <span>{{ badge.value }}</span>
+                  </span>
+                </AppTooltip>
               </div>
-              <span v-if="priceText(server)" class="node-list__sub">{{ priceText(server) }}</span>
-            </div>
 
-            <div v-if="metadataEnabled" class="node-list__cell node-list__cell--metadata">
-              <span
-                v-for="badge in metadataBadges(server)"
-                :key="badge.key"
-                class="node-list__badge"
-                :title="badge.title ?? badge.value"
-              >
-                <img v-if="badge.flag" :src="badge.flag" alt="" @error="hideMissingFlag">
-                <AppIcon v-else-if="badge.icon" :name="badge.icon" :size="12" />
-                <span>{{ badge.value }}</span>
-              </span>
-            </div>
+              <div class="node-list__cell">
+                <span class="node-list__sub">{{ formatUptime(server.bootTime) }}</span>
+                <span class="node-list__sub">{{ probeText(server) }}</span>
+              </div>
 
-            <div class="node-list__cell">
-              <span class="node-list__sub">{{ formatUptime(server.bootTime) }}</span>
-              <span class="node-list__sub">{{ probeText(server) }}</span>
-            </div>
+              <AppTooltip as="div" tabindex="0" class="node-list__cell node-list__cell--metric" :content="`负载 ${[server.load.one, server.load.five, server.load.fifteen].map(value => value?.toFixed(2) ?? MISSING_TEXT).join(' / ')}`" @keydown.stop>
+                <span class="node-list__metric-value">{{ formatPercent(server.cpu) }}</span>
+                <!-- 上游 NodeList 的进度条同样按 `getStatus` 着色。 -->
+                <AppProgressThin :percentage="server.cpu" :status="usageStatus(server.cpu)" />
+              </AppTooltip>
 
-            <div class="node-list__cell node-list__cell--metric">
-              <span class="node-list__metric-value">{{ formatPercent(server.cpu) }}</span>
-              <!-- 上游 NodeList 的进度条同样按 `getStatus` 着色。 -->
-              <AppProgressThin :percentage="server.cpu" :status="usageStatus(server.cpu)" />
-            </div>
+              <AppTooltip as="div" tabindex="0" class="node-list__cell node-list__cell--metric" :content="memoryDetails(server)" @keydown.stop>
+                <span class="node-list__metric-value">
+                  {{ formatPercent(ratio(server.memory.used, server.memory.total)) }}
+                </span>
+                <AppProgressThin
+                  :percentage="ratio(server.memory.used, server.memory.total)"
+                  :status="usageStatus(ratio(server.memory.used, server.memory.total))"
+                />
+              </AppTooltip>
 
-            <div class="node-list__cell node-list__cell--metric">
-              <span class="node-list__metric-value">
-                {{ formatPercent(ratio(server.memory.used, server.memory.total)) }}
-              </span>
-              <AppProgressThin
-                :percentage="ratio(server.memory.used, server.memory.total)"
-                :status="usageStatus(ratio(server.memory.used, server.memory.total))"
-              />
-            </div>
+              <AppTooltip as="div" tabindex="0" class="node-list__cell node-list__cell--metric" :content="resourceDetails(server.disk)" @keydown.stop>
+                <span class="node-list__metric-value">
+                  {{ formatPercent(ratio(server.disk.used, server.disk.total)) }}
+                </span>
+                <AppProgressThin
+                  :percentage="ratio(server.disk.used, server.disk.total)"
+                  :status="usageStatus(ratio(server.disk.used, server.disk.total))"
+                />
+              </AppTooltip>
 
-            <div class="node-list__cell node-list__cell--metric">
-              <span class="node-list__metric-value">
-                {{ formatPercent(ratio(server.disk.used, server.disk.total)) }}
-              </span>
-              <AppProgressThin
-                :percentage="ratio(server.disk.used, server.disk.total)"
-                :status="usageStatus(ratio(server.disk.used, server.disk.total))"
-              />
-            </div>
+              <AppTooltip as="div" tabindex="0" class="node-list__cell node-list__cell--metric" :content="trafficRatioText(trafficDisplay(server))" @keydown.stop>
+                <span class="node-list__metric-value">
+                  {{ trafficHead(server) }}
+                </span>
+                <AppProgressThin :percentage="trafficPercent(server)" :status="trafficStatus(trafficPercent(server))" />
+              </AppTooltip>
 
-            <div class="node-list__cell node-list__cell--metric">
-              <span class="node-list__metric-value">
-                {{ trafficHead(server) }}
-              </span>
-              <AppProgressThin :percentage="trafficPercent(server)" :status="trafficStatus(trafficPercent(server))" />
-            </div>
-
-            <div class="node-list__cell">
-              <span class="node-list__sub node-list__sub--up">↑ {{ formatDisplaySpeed(server.network.outSpeed) }}</span>
-              <span class="node-list__sub node-list__sub--down">↓ {{ formatDisplaySpeed(server.network.inSpeed) }}</span>
+              <div class="node-list__cell">
+                <span class="node-list__sub node-list__sub--up">↑ {{ formatDisplaySpeed(server.network.outSpeed) }}</span>
+                <span class="node-list__sub node-list__sub--down">↓ {{ formatDisplaySpeed(server.network.inSpeed) }}</span>
+              </div>
             </div>
           </div>
-        </div>
-      </TransitionGroup>
+        </TransitionGroup>
+      </div>
     </div>
   </div>
 </template>

@@ -146,13 +146,13 @@ watch(
   { immediate: true },
 )
 const groups = computed(() => availableGroups(glassServers.value))
+const searchedServers = computed(() => filterServers(
+  glassServers.value, query.value, selectedGroup.value, undefined,
+  { priceVisible: priceVisible.value, providerAliases: theme.runtime.providerAliases },
+))
 const filteredServers = computed(() => {
-  const servers = filterServers(
-    glassServers.value,
-    query.value,
-    selectedGroup.value,
-    activeQuickFilter.value === 'favorite' ? preferences.favorites : undefined,
-  )
+  const servers = searchedServers.value
+  if (activeQuickFilter.value === 'favorite') return servers.filter((server) => preferences.isFavorite(server.key))
   if (activeQuickFilter.value === 'offline') return servers.filter((server) => !server.online)
   if (activeQuickFilter.value === 'highLoad') return servers.filter((server) => isHighLoad(server, theme.runtime.homeHighLoadThreshold))
   if (activeQuickFilter.value === 'expiring') return servers.filter((server) => isExpiring(server, theme.runtime.homeExpiringDays))
@@ -167,14 +167,23 @@ const visibleServers = computed(() => sortServers(
  * 与上游 `quickControlCounts` / `getQuickControlCount` 一致：在当前分组与搜索范围内计数，
  * 不受正在使用的快捷筛选影响；排序类控制（总流量、上行、下行、峰值）显示范围内的节点数。
  */
-const quickCountBase = computed(() => filterServers(glassServers.value, query.value, selectedGroup.value))
 const quickCounts = computed<Record<QuickControlKey, number>>(() => {
-  const base = quickCountBase.value
+  const base = searchedServers.value
+  let favorite = 0
+  let offline = 0
+  let highLoad = 0
+  let expiring = 0
+  for (const server of base) {
+    if (preferences.isFavorite(server.key)) favorite += 1
+    if (!server.online) offline += 1
+    if (isHighLoad(server, theme.runtime.homeHighLoadThreshold)) highLoad += 1
+    if (isExpiring(server, theme.runtime.homeExpiringDays)) expiring += 1
+  }
   return {
-    favorite: base.filter((server) => preferences.isFavorite(server.key)).length,
-    offline: base.filter((server) => !server.online).length,
-    highLoad: base.filter((server) => isHighLoad(server, theme.runtime.homeHighLoadThreshold)).length,
-    expiring: base.filter((server) => isExpiring(server, theme.runtime.homeExpiringDays)).length,
+    favorite,
+    offline,
+    highLoad,
+    expiring,
     totalTraffic: base.length,
     upload: base.length,
     download: base.length,
@@ -236,28 +245,28 @@ watch(groups, (nextGroups) => {
 
 // 首页由 KeepAlive 保留，离开后侦听仍在运行（与 Komari 的 isViewActive 一样区分前台）：
 // 只有首页在前台时才改网页标题，否则停留详情页期间配置重读、站点名变化会把详情页的标题改掉。
-let viewActive = true
+const viewActive = ref(true)
 let homeReady = false
 let activationRevision = 0
 let refreshInFlight: Promise<void> | null = null
 
 watch(siteTitle, (title) => {
-  if (title && viewActive) document.title = title
+  if (title && viewActive.value) document.title = title
 }, { immediate: true })
 
 // KeepAlive 返回时恢复标题、补一次快照；只有仍处于本次激活时才恢复连接。
 onActivated(async () => {
-  viewActive = true
+  viewActive.value = true
   const expectedActivation = ++activationRevision
   if (siteTitle.value) document.title = siteTitle.value
   if (homeReady) {
     await refreshRest()
-    if (viewActive && expectedActivation === activationRevision) realtime.start(refreshRest)
+    if (viewActive.value && expectedActivation === activationRevision) realtime.start(refreshRest)
   }
 })
 
 onDeactivated(() => {
-  viewActive = false
+  viewActive.value = false
   activationRevision += 1
   realtime.stop()
 })
@@ -337,7 +346,7 @@ onMounted(async () => {
     await refreshRest()
   }
   homeReady = true
-  if (viewActive) realtime.start(refreshRest)
+  if (viewActive.value) realtime.start(refreshRest)
 })
 
 onUnmounted(() => realtime.stop())
@@ -508,6 +517,7 @@ onUnmounted(() => realtime.stop())
               class="general-stage__cards"
               :servers="glassServers"
               :settings="theme.runtime"
+              :active="viewActive"
               :finance="generalFinance"
               :finance-nodes="financeNodes"
             />
@@ -548,6 +558,7 @@ onUnmounted(() => realtime.stop())
               v-model:query="query"
               v-model:group="selectedGroup"
               v-model:view-mode="viewMode"
+              :active="viewActive && !coldStartCover"
               :groups="groups"
               :quick-controls-enabled="theme.runtime.homeQuickControlsEnabled"
               :quick-control-keys="quickControlKeys"
@@ -623,6 +634,8 @@ onUnmounted(() => realtime.stop())
               :custom-tags-visible="theme.runtime.nodeListCustomTagsVisible"
               :price-visible="priceVisible"
               :transition-key="selectedGroup"
+              :sort-reset-key="JSON.stringify([selectedGroup, query, activeQuickFilter])"
+              :offline-last="theme.runtime.offlineNodesLast"
               :motion="!theme.runtime.disablePageAnimation"
               @open="openServer"
               @toggle-favorite="preferences.toggleFavorite"

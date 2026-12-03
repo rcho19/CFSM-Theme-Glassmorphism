@@ -1,4 +1,5 @@
 import { computed, onUnmounted, ref, watch, type Ref } from 'vue'
+import { useDocumentVisibility } from '@vueuse/core'
 
 type Source<T> = Readonly<Ref<T>>
 
@@ -81,6 +82,13 @@ export function useBackgroundMedia(
   }
 
   const videoRef = ref<HTMLVideoElement | null>(null)
+  const visibility = useDocumentVisibility()
+  watch([visibility, videoRef], ([state, video], [, previous]) => {
+    if (previous && previous !== video) previous.pause()
+    if (!video) return
+    if (state === 'hidden') video.pause()
+    else void video.play().catch(() => {})
+  }, { flush: 'post' })
 
   function resetBackgroundState() {
     clearImageLoader()

@@ -71,7 +71,7 @@ describe('Komari fidelity contracts', () => {
 
     expect(realistic).toContain('import(\'globe.gl\')')
     expect(realistic).toContain('import(\'three\')')
-    expect(realistic).toContain('earth-blue-marble.jpg')
+    expect(realistic).toContain('earth-blue-marble.webp')
     expect(realistic).toContain('showAtmosphere(true)')
     // 不得退化成手绘 SVG 世界地图。
     expect(realistic).not.toContain('earth-continents')
@@ -91,9 +91,9 @@ describe('Komari fidelity contracts', () => {
   it('keeps the tiled map a distinct renderer built on the real earth texture', () => {
     const tiled = source('../src/components/dashboard/NodeEarthTiledMap.vue')
 
-    expect(tiled).toContain('earth-blue-marble.jpg')
-    expect(tiled).toContain('earth-topology.png')
-    expect(tiled).toContain('earth-water.png')
+    expect(tiled).toContain('earth-blue-marble.webp')
+    expect(tiled).toContain('earth-topology.webp')
+    expect(tiled).toContain('earth-water.webp')
     // tiled 是独立渲染器，不是球体，也不复用 globe.gl / cobe。
     expect(tiled).not.toContain('globe.gl')
     expect(tiled).not.toContain('from \'cobe\'')
@@ -217,7 +217,8 @@ describe('Komari fidelity contracts', () => {
     expect(controls).not.toContain('result-count')
     // 折叠搜索：默认只有图标宽度，聚焦或有内容才展开，并支持 ESC 清空。
     expect(controls).toContain('searchExpanded')
-    expect(controls).toContain('@keydown.esc.prevent="clearSearch"')
+    expect(controls).toContain('@keydown.esc="onSearchEscape"')
+    expect(controls).toContain('if (event.isComposing) return')
     expect(stylesheet).toMatch(/\.search-field\s*\{[^}]*width: 32px/s)
     // 分组与快捷控制整体横向滚动。
     expect(controls).toContain('dashboard-controls__scroll')

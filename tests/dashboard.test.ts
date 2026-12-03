@@ -65,6 +65,26 @@ function makeServer(id: string, overrides: Partial<GlassServer> = {}): GlassServ
 }
 
 describe('dashboard selectors', () => {
+  it('combines region alternatives, exclusions and measured hardware specifications', () => {
+    const servers = [
+      makeServer('hk', { region: 'Hong Kong', cpuCores: 2, memory: { used: 1, total: 3960, percentage: 0 } }),
+      makeServer('jp', { region: 'JP', cpuCores: 2, memory: { used: 1, total: 4096, percentage: 0 }, online: false }),
+      makeServer('de', { region: 'DE', operatingSystem: 'Debian Linux' }),
+    ]
+    expect(filterServers(servers, '香港｜jp 2c 4g -离线').map(({ id }) => id)).toEqual(['hk'])
+    expect(filterServers([servers[2]!], 'in')).toEqual([])
+    expect(filterServers([servers[2]!], 'de').map(({ id }) => id)).toEqual(['de'])
+  })
+
+  it('uses connectivity flags and honors price and traffic visibility in both filter directions', () => {
+    const server = makeServer('a', { price: '0', showTraffic: false, connectivity: { ipv4: '0', ipv6: '1' } })
+    expect(filterServers([server], 'ipv6 !ipv4')).toEqual([server])
+    for (const query of ['free', '-free', 'unlimited', '-unlimited']) {
+      expect(filterServers([server], query)).toEqual([])
+    }
+    expect(filterServers([server], 'free', ALL_GROUPS, undefined, { priceVisible: true })).toEqual([server])
+  })
+
   it('summarizes an empty list without synthetic metric zeroes', () => {
     expect(summarizeServers([])).toEqual({
       total: 0,

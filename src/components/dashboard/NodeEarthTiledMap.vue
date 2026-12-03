@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import EARTH_DAY_TEXTURE from '@/assets/earth/earth-blue-marble.jpg'
-import EARTH_BUMP_MAP from '@/assets/earth/earth-topology.png'
-import EARTH_SPECULAR_MAP from '@/assets/earth/earth-water.png'
+import EARTH_DAY_TEXTURE from '@/assets/earth/earth-blue-marble.webp'
+import EARTH_BUMP_MAP from '@/assets/earth/earth-topology.webp'
+import EARTH_SPECULAR_MAP from '@/assets/earth/earth-water.webp'
 import { useServerGeoClusters } from '@/composables/useServerGeoClusters'
 import { flagUrl, hideMissingFlag } from '@/utils/flags'
 import type { GlassServer } from '@/types/glassmorphism'

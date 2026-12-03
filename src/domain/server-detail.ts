@@ -110,6 +110,7 @@ function percentile(sorted: readonly number[], quantile: number): number | null 
 export function probeStats(points: readonly HistoryPoint[], target: ProbeTarget): ProbeStats {
   const ordered = [...points].sort((left, right) => left.timestamp - right.timestamp)
   const latencies = ordered.map((point) => point.latency[target])
+  const latest = latencies.at(-1)
   const values = latencies.filter(numeric)
   const losses = ordered.map((point) => point.packetLoss[target]).filter(numeric)
   const sorted = [...values].sort((left, right) => left - right)
@@ -123,7 +124,7 @@ export function probeStats(points: readonly HistoryPoint[], target: ProbeTarget)
     avg,
     min: sorted[0] ?? null,
     max: sorted.at(-1) ?? null,
-    latest: values.at(-1) ?? null,
+    latest: numeric(latest) ? latest : null,
     p50,
     p99,
     ratio: p50 !== null && p99 !== null && p50 > 0 ? p99 / p50 : null,

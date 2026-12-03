@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue'
+import { useDocumentVisibility, useNow } from '@vueuse/core'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
 import AppTooltip from '@/components/ui/AppTooltip.vue'
 import type { BillableNode } from '@/domain/finance'
 import {
   buildGeneralCards,
+  currentTimeCard,
+  resolveGeneralCardKeys,
   type GeneralFinanceContext,
   type PresentationCard,
 } from '@/domain/theme-presentation'
@@ -35,12 +38,29 @@ const FinanceDetailsDialog = defineAsyncComponent(() => import('@/components/fin
 const props = defineProps<{
   servers: GlassServer[]
   settings: ThemeSettings
+  active?: boolean
   finance?: GeneralFinanceContext
   /** 明细弹窗使用的节点：只含价格对访客可见的节点。 */
   financeNodes?: readonly BillableNode[]
 }>()
 
-const cards = computed(() => buildGeneralCards(props.servers, props.settings, Date.now(), props.finance))
+const summary = computed(() => buildGeneralCards(props.servers, props.settings, Date.now(), props.finance))
+const visibility = useDocumentVisibility()
+const clockEnabled = computed(() =>
+  props.active !== false && visibility.value === 'visible' && resolveGeneralCardKeys(props.settings).includes('currentTime'),
+)
+const { now, pause, resume } = useNow({ interval: 1000, controls: true, immediate: false })
+watch(clockEnabled, (enabled) => {
+  if (enabled) {
+    now.value = new Date()
+    resume()
+  } else {
+    pause()
+  }
+}, { immediate: true })
+const cards = computed(() => summary.value.map((card) =>
+  card.key === 'currentTime' ? currentTimeCard(now.value.getTime()) : card,
+))
 const financeDetailsOpen = ref(false)
 
 function activate(card: PresentationCard): void {

@@ -233,6 +233,13 @@ export const useThemeSettingsStore = defineStore('theme-settings', () => {
     root.style.setProperty('--node-card-surface-hover', surfaces.cardHover)
     root.style.setProperty('--node-card-border', surfaces.border)
     root.style.setProperty('--node-card-shadow', surfaces.shadow)
+    // v3.4.5 的列表与提示层直接消费 Komari 的原始玻璃预设令牌。
+    const tone = dark ? 'dark' : 'light'
+    root.style.setProperty(`--glass-${tone}-card`, surfaces.card)
+    root.style.setProperty(`--glass-${tone}-card-hover`, surfaces.cardHover)
+    root.style.setProperty(`--glass-${tone}-border`, surfaces.border)
+    root.style.setProperty(`--glass-${tone}-shadow`, surfaces.shadow)
+    root.style.setProperty(`--glass-${tone}-text`, surfaces.text)
     root.style.setProperty('--control-surface', surfaces.control)
     root.style.setProperty('--glass-text', surfaces.text)
     root.style.setProperty('--glass-muted-text', surfaces.mutedText)
