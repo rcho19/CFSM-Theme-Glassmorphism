@@ -2,7 +2,7 @@
 
 面向 CF-Server-Monitor 的毛玻璃主题二次开发分支，基于 [allury 的移植版](https://github.com/allury/CFSM-Glassmorphism)，视觉与三网组件参考 [Komari Glassmorphism](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism)。保留 MIT 许可和原作者署名。
 
-**当前版本：v1.3.1。** 本版修复首页三网入口未直达延迟图表的问题，优化名称、延迟、丢包的配色与间距，并更新构建工具链。[中文发布说明](docs/releases/v1.3.1.md) · [下载正式版](https://github.com/rcho19/CFSM-Theme-Glassmorphism/releases/tag/v1.3.1)
+**当前版本：v1.3.2。** 本版同步上游 v3.4.5 的适用性能、列表与搜索更新，修复最新 Ping 统计、后台背景继承和暗色详情选中态，支持亮暗背景分别上传保存。[中文发布说明](docs/releases/v1.3.2.md) · [下载正式版](https://github.com/rcho19/CFSM-Theme-Glassmorphism/releases/tag/v1.3.2)
 
 ## 功能
 
@@ -19,15 +19,22 @@
 2. 进入“主题商店 → 自定义主题 URL”，填写下面的固定版本地址，点击“应用自定义”。这会更换站点访客看到的主题。
 
    ```text
-   https://github.com/rcho19/CFSM-Theme-Glassmorphism/tree/theme-v1.3.1
+   https://github.com/rcho19/CFSM-Theme-Glassmorphism/tree/theme-v1.3.2
    ```
 
 3. 另开标签页刷新首页，检查首页、三网、详情和管理入口。
 4. 使用新版三网时，后台开启“显示三网详情”，再进入主题的“主题设置 → 三网”开启“启用新版三网”。首次调整可先“保存到此浏览器”；需要跨浏览器生效时，再由管理员“保存到 CFSM 后端”。
 
-`theme-v1.3.1` 是可安装的固定产物标签；`v1.3.1` 和 `main` 保存源码，不能直接作为安装地址。ZIP 附件见 [Release](https://github.com/rcho19/CFSM-Theme-Glassmorphism/releases/tag/v1.3.1)，压缩包根目录仅有 `index.html` 和 `assets/`。
+`theme-v1.3.2` 是可安装的固定产物标签；`v1.3.2` 和 `main` 保存源码，不能直接作为安装地址。ZIP 附件见 [Release](https://github.com/rcho19/CFSM-Theme-Glassmorphism/releases/tag/v1.3.2)，压缩包根目录仅有 `index.html` 和 `assets/`。
 
-回滚时重新应用 [v1.3.0 固定地址](https://github.com/rcho19/CFSM-Theme-Glassmorphism/tree/theme-v1.3.0) 或之前保存的主题地址；仅在确实改过后端配置时恢复相应 JSON。本次升级不需要修改 Worker、数据库或 Agent。[完整入口与回滚说明](docs/USAGE.md)
+回滚时重新应用 [v1.3.1 固定地址](https://github.com/rcho19/CFSM-Theme-Glassmorphism/tree/theme-v1.3.1) 或之前保存的主题地址；仅在确实改过后端配置时恢复相应 JSON。旧版不支持本次主题内嵌图片规则，回滚时恢复原有背景配置。本次升级不需要修改 Worker、数据库或 Agent。[完整入口与回滚说明](docs/USAGE.md)
+
+## v1.3.2 的变化
+
+- 最新 Ping 使用历史末样本，末次失败或缺失时显示 `-`；保持真实断点与多来源归属。
+- 列表增加列头排序与智能搜索，优化地球贴图、初始化和页面隐藏时的媒体暂停。
+- 后台背景可正常继承；主题内亮色、暗色图片分别选择，每张最多 800 KiB，选择后预览，保存到 CFSM 后端才对站点生效。图片随配置保存，无需静态上传目录。
+- 优化选图与三网绑定按钮，修复暗色详情分区及历史档位的选中配色。
 
 ## v1.3.1 的三网变化
 
@@ -46,7 +53,7 @@
 ## 文档
 
 - [安装、配置、开发、公开发布与回滚](docs/USAGE.md)
-- [v1.3.1 发布验收与限制](docs/RELEASE_READINESS_2026-11-18.md)
+- [v1.3.2 发布检查与限制](docs/RELEASE_READINESS_2026-12-03.md)
 - [三网入口与配色验证](docs/THREE_NET_FIX_2026-11-18.md)
 - [兼容性矩阵](docs/compatibility-matrix.md) · [API 映射](docs/api-mapping.md) · [架构](docs/architecture.md)
 - [实施规格与验收条件](docs/IMPLEMENTATION_SPEC.md)
@@ -78,7 +85,7 @@ node node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.json
 
 构建后运行 `bun run preview:fixture`，访问 `http://127.0.0.1:4178` 可查看本地合成数据；它不连接真实 Worker，不会进入正式包。
 
-**依赖审计说明：** picomatch 使用可复现的本地保守缓解补丁。只有完整性及漏洞/兼容行为检查通过，审计才临时排除一条指定公告；其他漏洞与审计错误仍阻断构建。例外于 **2026-12-02 00:00 UTC（北京时间 08:00）** 到期，必须复核官方修复；到期只阻断后续构建，不影响已安装主题运行。原始 `bun audit` 仍会报告该公告，不能宣称零漏洞。[缓解范围与移除条件](docs/DEPENDENCY_MITIGATION_2026-11-18.md)
+**依赖审计说明：** 当前执行完整 `bun audit`，没有排除公告。GitHub 已[撤回 picomatch 公告](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)，旧临时例外与补丁已移除；发布前重新审计，不把历史结果当作持续保证。[历史缓解记录](docs/DEPENDENCY_MITIGATION_2026-11-18.md)
 
 ## 预览与正式发布
 

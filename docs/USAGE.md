@@ -1,12 +1,12 @@
 # 使用和公开发布说明
 
-当前为正式版 1.3.1，是本二次开发分支的更新。保留 MIT 许可和原作者署名。[中文发布说明](releases/v1.3.1.md)、[本版验收记录](RELEASE_READINESS_2026-11-18.md)及 [v1.3.0 既有真实验收](RELEASE_READINESS_2026-11-13.md)分别记录对应范围。
+当前为正式版 1.3.2，是本二次开发分支的更新。保留 MIT 许可和原作者署名。[中文发布说明](releases/v1.3.2.md)、[本版发布检查](RELEASE_READINESS_2026-12-03.md)及 [v1.3.0 既有真实验收](RELEASE_READINESS_2026-11-13.md)分别记录对应范围。
 
 ## 本仓库正式版安装
 
-在 CFSM 管理端“主题商店 → 自定义主题 URL”使用 `https://github.com/rcho19/CFSM-Theme-Glassmorphism/tree/theme-v1.3.1` 并点击“应用自定义”。升级前先按下文备份当前主题引用和配置。这里的 `theme-v1.3.1` 是固定产物标签；`v1.3.1` 和 `main` 是源码，不能直接安装。发布 Release 不会自动替换你的站点主题。
+在 CFSM 管理端“主题商店 → 自定义主题 URL”使用 `https://github.com/rcho19/CFSM-Theme-Glassmorphism/tree/theme-v1.3.2` 并点击“应用自定义”。升级前先按下文备份当前主题引用和配置。这里的 `theme-v1.3.2` 是固定产物标签；`v1.3.2` 和 `main` 是源码，不能直接安装。发布 Release 不会自动替换你的站点主题。
 
-回滚可重新应用 `https://github.com/rcho19/CFSM-Theme-Glassmorphism/tree/theme-v1.3.0` 或之前保存的主题引用，配置仅按实际改动恢复。下面“同源安装”主要介绍自行 fork 开发与预览流程。
+回滚可重新应用 `https://github.com/rcho19/CFSM-Theme-Glassmorphism/tree/theme-v1.3.1` 或之前保存的主题引用，配置仅按实际改动恢复；旧版不支持本次内嵌图片，回滚时恢复旧背景配置。下面“同源安装”主要介绍自行 fork 开发与预览流程。
 
 ## 同源安装
 
@@ -85,7 +85,7 @@ bun run validate:dist
 bun run audit:dependencies
 ```
 
-当前审计入口先验证 picomatch 本地缓解，再精确排除一条有期限的公告；原始 `bun audit` 仍会报告该版本公告。例外到期、补丁缺失或其他漏洞均阻断构建，详见 [缓解记录](DEPENDENCY_MITIGATION_2026-11-18.md)。
+当前审计入口直接执行完整 `bun audit`，没有公告例外。GitHub 已[撤回 picomatch 公告](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)，旧补丁与例外已移除，详见 [历史缓解记录](DEPENDENCY_MITIGATION_2026-11-18.md)。
 
 开发服务器没有内置生产探针，也不会自动使用你电脑上的凭据。Windows 若 Bun 下 SFC 检查异常，使用符合版本要求的 Node 执行 `node node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.json`，不能跳过模板错误。
 

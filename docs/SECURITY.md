@@ -27,10 +27,10 @@ JWT 和验证凭据保留 CFSM 的同源 localStorage/Cookie 约定，外源默�
 
 冻结 Bun 锁文件，已升级 Vite/Vitest 并限定修复版传递依赖。Bun 1.4.4 支持锁文件中的版本限定覆盖。`bun audit` 是已知公告检查，不等于人工审计全部依赖；发布前必须重新执行。
 
-2026-11-18：picomatch 尚无官方修复发布，现使用可审阅的本地保守缓解补丁。CI 与本地质量门执行 `bun run audit:dependencies`，仅在确切补丁哈希及行为校验通过后，临时排除 GHSA-fc5q-39xc-vjpf，2026-12-02 00:00 UTC 自动到期；其他公告与审计错误仍阻断。原始 `bun audit` 仍会报告该公告，不能宣称零漏洞。语义代价、移除条件与验证见 [缓解记录](DEPENDENCY_MITIGATION_2026-11-18.md)。
+2026-12-03 复核：[picomatch 公告已被 GitHub 撤回](https://github.com/advisories/GHSA-fc5q-39xc-vjpf)，旧临时例外与本地补丁已移除。CI 与本地质量门的 `bun run audit:dependencies` 直接执行完整 `bun audit`，不排除公告。此前处理保留在 [历史缓解记录](DEPENDENCY_MITIGATION_2026-11-18.md)，不代表当前审计规则。
 
 CI 对 dist 采用普通 push、父提交追加历史，不强推。CI 的仓库 Token 只用于当前仓库构建发布；它不进入前端。部署参数即使来自 GitHub Secrets，写进 HTML 后也是公开值。
 
-本轮没有连接真实 Worker 或真实管理员会话。公开/私有及 Turnstile 的真实组合验收、所有目标浏览器和 Cloudflare 运行策略在发布前仍必须通过；未完成时只能标记开发候选版。
+v1.3.2 的本地合成数据测试、浏览器验证、用户反馈与未覆盖边界见 [发布检查](RELEASE_READINESS_2026-12-03.md)。本轮发布不会替用户安装主题，也不等于覆盖所有浏览器、权限组合或 Cloudflare 运行策略。
 
 当前本地验证结果和未覆盖事项见 IMPLEMENTATION_RESULTS.md。依赖审计在 2026-11-11 未命中已知公告；发布时必须重新检查，不把该历史结果视为持续保证。
