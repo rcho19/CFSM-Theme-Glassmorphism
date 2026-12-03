@@ -1,23 +1,31 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useMediaQuery } from '@vueuse/core'
 import defaultBackground from '@/assets/background/default-background-v2.webp'
 import { useBackgroundMedia } from '@/composables/use-background-media'
 import { useThemeSettingsStore } from '@/stores/theme-settings'
 import { resolveBackgroundSource } from '@/theme/settings'
+import { readSiteBackground } from '@/theme/site-background'
 
 /**
  * Komari Background.vue 的媒体与过渡层。CFSM 特有的只有 Vite 默认图 URL、
- * local: 地址解析、配置返回前的冷启动请求门，以及无 Referer 的图片请求。
+ * 后台注入背景继承、内嵌图片、配置返回前的冷启动请求门，以及无 Referer 的图片请求。
  */
 const theme = useThemeSettingsStore()
-const showBackground = computed(() => theme.configResolved && theme.runtime.backgroundEnabled)
-const selectedSource = computed(() => resolveBackgroundSource(
+const mobile = useMediaQuery('(max-width: 767px)')
+const siteBackground = computed(() => {
+  // 视口越过断点后，重新读取 CFSM 的桌面/手机背景规则。
+  void mobile.value
+  return theme.configResolved && typeof document !== 'undefined' ? readSiteBackground(document) : ''
+})
+const selectedSource = computed(() => theme.runtime.backgroundEnabled ? resolveBackgroundSource(
   theme.resolvedTheme === 'dark'
     ? theme.runtime.darkBackgroundUrl
     : theme.runtime.lightBackgroundUrl,
-))
-const currentUrl = computed(() => showBackground.value ? selectedSource.value : '')
-const backgroundType = computed(() => theme.runtime.backgroundType)
+) : '')
+const currentUrl = computed(() => selectedSource.value || siteBackground.value)
+const showBackground = computed(() => theme.configResolved && !!currentUrl.value)
+const backgroundType = computed(() => selectedSource.value ? theme.runtime.backgroundType : 'image')
 const blur = computed(() => theme.runtime.backgroundBlur)
 const overlay = computed(() => theme.runtime.backgroundOverlay)
 const configResolved = computed(() => theme.configResolved)

@@ -109,10 +109,16 @@
 | 42 | `chartDashboardTemplate` | richtext / cpu、memory、disk、network、gpu、connections、process | GPU 显存、GPU 温度和缺失指标不生成假序列；旧 JSON 可迁移 | 🟡 降级 |
 | 43 | `backgroundEnabled` | switch / `false` | 存入 theme_options，控制统一背景组件 | 🟢 等价 |
 | 44 | `backgroundType` | select / `image` | 保留 image/video，采用浏览器安全加载策略 | 🟢 等价 |
-| 45 | `lightBackgroundUrl` | string / 空 | 支持 http(s) 与站内路径；local: 迁移为主题可访问静态路径 | 🟢 等价 |
-| 46 | `darkBackgroundUrl` | string / 空 | 与亮色 URL 同一规则 | 🟢 等价 |
+| 45 | `lightBackgroundUrl` | string / 空 | 支持 http(s)、站内路径和内嵌栅格图片；主题提供独立文件选择入口 | 🟢 适配 |
+| 46 | `darkBackgroundUrl` | string / 空 | 与亮色相同规则，独立保存，不覆盖亮色图片 | 🟢 适配 |
 | 47 | `backgroundBlur` | number / `0` | 媒体层 `filter: blur(Npx)`；0 时为 `none`，不附加缩放；非负校验 | ✅ 一致 |
 | 48 | `backgroundOverlay` | number / `0` | 正数在默认/自定义背景之上叠 `rgba(0,0,0,N/100)`；负数将整个背景容器透明度设为 `1-|N|/100`，不叠白层；0 时两者都不启用 | ✅ 一致 |
+
+## 背景上传与后台继承（v1.3.2-test.2）
+
+主题设置内启用「自定义背景」后，可分别选择亮色、暗色图片，每张最多 512 KiB，支持 PNG/JPG/WebP/GIF/AVIF。选择只预览，点击「保存到 CFSM 后端」才对站点生效；「保存到此浏览器」仅影响当前浏览器。图片以 Data URL 保存到对应 theme_options 字段，不生成文件地址，也不写入 `/themes/user-assets/`。旧 `local:` 路径仅保留解析兼容，站点必须自行提供相应静态文件，CFSM 后台上传不会创建该路径。
+
+优先级为：已启用且当前模式地址非空的主题背景 → CFSM 后台背景 → 内置背景。要显示后台已上传的图片，请关闭主题自定义背景，或点击对应模式的「使用后台上传背景」清空旧地址，再保存。后台「背景图片」与「手机背景」按屏幕宽度选择，不代表亮色与暗色；主题从 CFSM 注入的 body / body::after CSS 读取实际图片，沿用媒体预加载和过渡层，不额外请求管理接口。后台现有 800 KiB 上传限制不变。
 
 ## 配置分层与保存
 

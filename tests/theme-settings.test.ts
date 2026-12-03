@@ -100,6 +100,20 @@ describe('theme settings schema', () => {
     })
   })
 
+  it('accepts bounded raster image data URLs and preserves separate light/dark values', () => {
+    const light = 'data:image/png;base64,aGVsbG8='
+    const dark = 'data:image/webp;base64,Ynl0ZXM='
+    expect(resolveBackgroundSource(light)).toBe(light)
+    expect(resolveBackgroundSource('data:image/svg+xml;base64,PHN2Zz4=')).toBe('')
+    expect(resolveBackgroundSource('data:text/html;base64,PGh0bWw+')).toBe('')
+    expect(resolveBackgroundSource('data:image/png;base64,' + 'A'.repeat(1_100_000))).toBe('')
+    setActivePinia(createPinia())
+    const store = useThemeSettingsStore()
+    store.hydrateBackend({ backgroundEnabled: true, lightBackgroundUrl: light, darkBackgroundUrl: dark }, 'auto', true)
+    expect(store.runtime.lightBackgroundUrl).toBe(light)
+    expect(store.runtime.darkBackgroundUrl).toBe(dark)
+  })
+
   it('normalizes key lists, Beijing mode and safe local background paths', () => {
     expect(parseSettingKeys('cpu, memory\ncpu  disk')).toEqual(['cpu', 'memory', 'disk'])
     expect(resolveThemeMode('beijing', false, new Date('2026-01-01T02:00:00Z'))).toBe('light')
@@ -114,6 +128,39 @@ describe('theme settings schema', () => {
 
 describe('theme settings store', () => {
   beforeEach(() => setActivePinia(createPinia()))
+
+  it('亮暗图片分别保存到本地与后端，重新初始化仍保留两张图片', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(STORAGE_KEYS.jwt, 'fixture-jwt')
+    const light = 'data:image/png;base64,aGVsbG8='
+    const dark = 'data:image/webp;base64,Ynl0ZXM='
+    const store = useThemeSettingsStore()
+    store.initialize(storage)
+    store.hydrateBackend({ futureOption: 'keep' }, 'auto', true)
+    Object.assign(store.draft, { backgroundEnabled: true, lightBackgroundUrl: light, darkBackgroundUrl: dark })
+    expect(store.saveLocal()).toBe(true)
+    setActivePinia(createPinia())
+    const restored = useThemeSettingsStore()
+    restored.initialize(storage)
+    restored.hydrateBackend({ futureOption: 'keep' }, 'auto', true)
+    expect(restored.runtime.lightBackgroundUrl).toBe(light)
+    expect(restored.runtime.darkBackgroundUrl).toBe(dark)
+    const outcome = await restored.saveBackend('https://status.example', {
+      storage,
+      fetcher: async (_input, init) => {
+        const posted: unknown = JSON.parse(String(init?.body))
+        if (!isRecord(posted) || !isRecord(posted.theme_options)) throw new Error('Expected snapshot')
+        expect(posted.theme_options.lightBackgroundUrl).toBe(light)
+        expect(posted.theme_options.darkBackgroundUrl).toBe(dark)
+        expect(posted.theme_options.futureOption).toBe('keep')
+        return new Response(JSON.stringify({ success: true, theme_options: posted.theme_options }))
+      },
+    })
+    expect(outcome.saved).toBe(true)
+    restored.useBackend()
+    expect(restored.runtime.lightBackgroundUrl).toBe(light)
+    expect(restored.runtime.darkBackgroundUrl).toBe(dark)
+  })
 
   /*
    * 顶栏的明暗按钮。此前它在四个主题模式之间轮换（北京时间自动 → 跟随系统 → 浅色 →

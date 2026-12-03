@@ -162,6 +162,10 @@ CFSM `main` 的 `theme-develop.md` 类型定义与末尾展示约定已公开 No
 | `turnstile_token` | Turnstile 一次性 token |
 | `turnstile_verified` | 可复用约一小时的验证凭证 |
 
+## 后台背景适配（v1.3.2-test.2）
+
+后台上传写入 appearance_options.custom_bg / custom_bg_mobile，由 CFSM 注入 body / body::after CSS；主题读取当前视口的计算样式，复用背景媒体层，不访问管理 API。主题内亮暗上传分别写入 theme_options.lightBackgroundUrl / darkBackgroundUrl，仍通过现有 POST /api/theme_options 完整快照保存。文件转换为有界栅格 Data URL，不新增上传 API、存储表或静态目录。
+
 ## 数据真实性边界
 
 公开 API 不提供实际服务器 IP、ASN、城市、精确坐标或管理端 note。本主题不会从可达性标志推断地址，不会在生产代码中填假数据，也不会为填满组件而生成历史点、价格、厂商或地理位置。

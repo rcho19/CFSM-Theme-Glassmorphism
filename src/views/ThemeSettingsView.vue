@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppHeader from '@/components/dashboard/AppHeader.vue'
 import AppIcon from '@/components/ui/AppIcon.vue'
@@ -11,7 +11,7 @@ import {
 } from '@/domain/theme-settings-form'
 import { useAppStore } from '@/stores/app'
 import { useThemeSettingsStore } from '@/stores/theme-settings'
-import { THEME_SETTING_KEYS, type ThemeSettings } from '@/theme/settings'
+import { isSafeBackgroundSource, THEME_SETTING_KEYS, type ThemeSettings } from '@/theme/settings'
 import { message } from '@/utils/message'
 import { bootstrapKey } from '@/domain/bootstrap'
 import { injectedSiteTitleKey, injectedTitleForPrimary, resolveSiteTitle } from '@/domain/site-title'
@@ -32,6 +32,11 @@ const injectedSiteTitle = inject(injectedSiteTitleKey, null)
 const bootstrap = inject(bootstrapKey, null)
 const coldStartCover = bootstrap?.coverVisible ?? ref(false)
 const copying = ref(false)
+const imageReaders = new Map<keyof ThemeSettings, FileReader>()
+const uploadingImages = ref(0)
+onUnmounted(() => {
+  for (const reader of imageReaders.values()) reader.abort()
+})
 
 const groups = THEME_SETTINGS_FORM
 const primaryBase = computed(() => app.primaryBase)
@@ -130,10 +135,47 @@ function setValue(key: keyof ThemeSettings, value: string | number | boolean): v
 }
 
 function onText(key: keyof ThemeSettings, event: Event): void {
+  imageReaders.get(key)?.abort()
   const target = event.target
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
     setValue(key, target.value)
   }
+}
+
+function onImageUpload(key: keyof ThemeSettings, event: Event): void {
+  if (key !== 'lightBackgroundUrl' && key !== 'darkBackgroundUrl') return
+  const input = event.target
+  if (!(input instanceof HTMLInputElement)) return
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (file.size > 512 * 1024 || !/^image\/(png|jpeg|webp|gif|avif)$/.test(file.type)) {
+    message.info('请选择 512 KiB 以内的 PNG、JPG、WebP、GIF 或 AVIF 图片。')
+    return
+  }
+  imageReaders.get(key)?.abort()
+  const reader = new FileReader()
+  imageReaders.set(key, reader)
+  uploadingImages.value += 1
+  reader.onload = () => {
+    if (typeof reader.result !== 'string' || !isSafeBackgroundSource(reader.result)) {
+      message.info('图片格式无法识别，请重新选择。')
+      return
+    }
+    setValue(key, reader.result)
+    setValue('backgroundType', 'image')
+  }
+  reader.onerror = () => message.info('读取图片失败，请重新选择。')
+  reader.onloadend = () => {
+    uploadingImages.value -= 1
+    if (imageReaders.get(key) === reader) imageReaders.delete(key)
+  }
+  reader.readAsDataURL(file)
+}
+
+function inheritBackground(key: keyof ThemeSettings): void {
+  imageReaders.get(key)?.abort()
+  setValue(key, '')
 }
 
 function onSelect(key: keyof ThemeSettings, event: Event): void {
@@ -352,6 +394,19 @@ watch(() => app.themeSettingsAccess, (access) => {
                     <small :class="{ 'is-error': issueFor(field.key) }">
                       {{ issueFor(field.key) ?? field.help }}
                     </small>
+                    <template v-if="field.key === 'lightBackgroundUrl' || field.key === 'darkBackgroundUrl'">
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                        :aria-label="field.key === 'lightBackgroundUrl' ? '选择亮色背景图片' : '选择暗色背景图片'"
+                        :disabled="!fieldEnabled(field)"
+                        @change="onImageUpload(field.key, $event)"
+                      >
+                      <small>每张最多 512 KiB。选择后预览，使用右侧保存按钮写入本机或 CFSM。</small>
+                      <button type="button" :disabled="!fieldEnabled(field)" @click.prevent="inheritBackground(field.key)">
+                        使用后台上传背景
+                      </button>
+                    </template>
                     <small v-if="field.note" class="settings-note">{{ field.note }}</small>
                     <small v-if="fieldState(field.key)" class="settings-state">{{ fieldState(field.key) }}</small>
                   </label>
@@ -373,16 +428,16 @@ watch(() => app.themeSettingsAccess, (access) => {
               <span v-for="issue in theme.draftIssues" :key="issue.key">{{ issue.message }}</span>
             </div>
 
-            <button class="settings-action settings-action--primary" type="button" :disabled="!theme.canSaveDraft" @click="theme.saveLocal">
+            <button class="settings-action settings-action--primary" type="button" :disabled="!theme.canSaveDraft || uploadingImages > 0" @click="theme.saveLocal">
               保存到此浏览器
             </button>
-            <button class="settings-action" type="button" :disabled="theme.saveState === 'saving'" @click="theme.useBackend">
+            <button class="settings-action" type="button" :disabled="theme.saveState === 'saving' || uploadingImages > 0" @click="theme.useBackend">
               使用后端配置
             </button>
             <button
               class="settings-action settings-action--backend"
               type="button"
-              :disabled="!authorized || !primaryBase || !theme.canSaveDraft"
+              :disabled="!authorized || !primaryBase || !theme.canSaveDraft || uploadingImages > 0"
               @click="saveBackend"
             >
               {{ theme.saveState === 'saving' ? '正在保存…' : '保存到 CFSM 后端' }}

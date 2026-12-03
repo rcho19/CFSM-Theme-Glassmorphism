@@ -130,7 +130,7 @@ CFSM 仍只按可靠 `region` 做地球定位，后台仍外链 `/admin#admin`�
 | 主题模式 | beijing/light/dark | preferred_theme + theme_options | 保留北京时间模式，兼容 auto/light/dark | 🟢 等价实现 |
 | 毛玻璃配色 | 预设与自定义 JSON | `theme_options` | CSS 变量保留 | ✅ 一致 |
 | 色觉辅助 | 调色板、线型和标签 | 前端渲染 | 保留非颜色区分 | ✅ 一致 |
-| 自定义背景 | 图片/视频、明暗双 URL | `theme_options` 与静态资源 URL | 统一 URL 安全解析 | 🟢 等价实现 |
+| 自定义背景 | 图片/视频、明暗双 URL | `theme_options` 与静态资源 URL | 统一 URL 安全解析；亮暗独立上传栅格图片，每张 512 KiB；关闭或留空时继承 CFSM 后台桌面/手机背景 | 🟢 适配实现 |
 | 响应式布局 | 桌面/平板/移动 | 前端渲染 | 保留断点体验 | ✅ 一致 |
 | 减少动画 | 手动开关和系统偏好 | 前端渲染 | 同时尊重 prefers-reduced-motion | ✅ 一致 |
 | CPU/RAM/Swap/Disk/Load | 节点实时指标 | 同名 CFSM 指标 | 直接字段映射 | ✅ 一致 |

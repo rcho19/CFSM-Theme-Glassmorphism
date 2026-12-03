@@ -43,7 +43,7 @@ describe('自定义背景地址白名单', () => {
       'JAVASCRIPT:alert(1)',
       'java\nscript:alert(1)',
       'vbscript:msgbox(1)',
-      'data:image/png;base64,AAAA',
+      'data:image/svg+xml;base64,AAAA',
       'file:///etc/passwd',
       'ftp://files.example/a.png',
       '//evil.example/a.png',

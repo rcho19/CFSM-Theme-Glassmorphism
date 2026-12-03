@@ -364,6 +364,9 @@ function customColorsText(value: unknown, fallback: string): string {
 export function isSafeBackgroundSource(value: string): boolean {
   const source = value.trim()
   if (source === '') return true
+  if (source.startsWith('data:')) {
+    return source.length <= 1_100_000 && /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[A-Za-z0-9+/]+={0,2}$/.test(source)
+  }
   if (source.startsWith('/') && !source.startsWith('//')) return true
   if (source.toLowerCase().startsWith('local:')) {
     const segments = source.slice('local:'.length).split('/').map((segment) => segment.trim())
@@ -560,10 +563,10 @@ export function validateThemeSettingsDraft(value: ThemeSettings): ThemeDraftIssu
     })
   }
   if (!isSafeBackgroundSource(value.lightBackgroundUrl)) {
-    issues.push({ key: 'lightBackgroundUrl', message: '亮色背景只允许 http(s)、站内 / 路径或安全的 local: 路径。' })
+    issues.push({ key: 'lightBackgroundUrl', message: '亮色背景需为 http(s)、站内路径或 512 KiB 以内的 PNG/JPG/WebP/GIF/AVIF 图片。' })
   }
   if (!isSafeBackgroundSource(value.darkBackgroundUrl)) {
-    issues.push({ key: 'darkBackgroundUrl', message: '暗色背景只允许 http(s)、站内 / 路径或安全的 local: 路径。' })
+    issues.push({ key: 'darkBackgroundUrl', message: '暗色背景需为 http(s)、站内路径或 512 KiB 以内的 PNG/JPG/WebP/GIF/AVIF 图片。' })
   }
   if (!Number.isInteger(value.dataUpdateInterval) || value.dataUpdateInterval < 5 || value.dataUpdateInterval > 60) {
     issues.push({ key: 'dataUpdateInterval', message: '数据更新间隔必须是 5–60 秒的整数。' })

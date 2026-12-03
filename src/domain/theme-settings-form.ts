@@ -468,7 +468,7 @@ export const THEME_SETTINGS_FORM: readonly ThemeFieldGroup[] = [
         key: 'backgroundEnabled',
         label: '启用自定义背景',
         kind: 'switch',
-        help: '启用后可设置自定义图片或视频作为页面背景；无有效地址时回落到内置动态背景。',
+        help: '启用后使用下方亮色/暗色背景。关闭或地址留空时继承 CFSM 后台背景，后台也未配置时使用内置背景。',
       },
       {
         key: 'backgroundType',
@@ -482,14 +482,14 @@ export const THEME_SETTINGS_FORM: readonly ThemeFieldGroup[] = [
         key: 'lightBackgroundUrl',
         label: '亮色模式背景地址',
         kind: 'text',
-        help: '支持 http(s) 地址、站内 / 路径；本地文件填 local:文件名，映射到 /themes/user-assets/。',
+        help: '可选择本地图片或填写 http(s)、站内路径。图片随主题配置保存，不生成独立文件地址；留空继承 CFSM 后台背景。',
         enabled: (settings) => settings.backgroundEnabled,
       },
       {
         key: 'darkBackgroundUrl',
         label: '暗色模式背景地址',
         kind: 'text',
-        help: '与亮色地址同一规则；留空时该模式使用内置背景。',
+        help: '可单独选择暗色图片；留空继承 CFSM 后台背景。后台的手机背景按屏幕宽度选择，不对应暗色模式。',
         enabled: (settings) => settings.backgroundEnabled,
       },
       {

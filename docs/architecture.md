@@ -356,3 +356,7 @@ probe 三态、多 API Base、主题设置、Earth 三 renderer 与点击路径�
 - **发布护栏按真实构成重设**：`validate:dist` 体积预算改为 JS 2816 KiB / CSS 128 KiB / 总资源 6144 KiB；Komari RPC 残留扫描由裸 `common:` 收紧为字符串字面量正则，避免误判 three.js shader chunk 等第三方内部结构。
 
 本轮未完成的 P1/P2（总览卡片结构、NodeCard/NodeList 内部结构、echarts 图表族、详情页层级、图标与 UI 基元、间距校准、死 CSS 清理）在 `docs/fidelity-audit.md` 中逐条列出，不得视为已对齐。
+
+## v1.3.2-test.2 背景配置适配
+
+`src/theme/site-background.ts` 读取 CFSM 注入的当前视口 body / body::after 背景，经过同一安全解析后交给 DynamicBackground；767px 断点变化会重新读取。已启用且非空的模式背景优先，否则继承后台。图片继续通过 useBackgroundMedia 预加载与过渡，加载成功后卸下默认图。ThemeSettingsView 为亮暗字段各提供文件选择，限定栅格 MIME 与每张 512 KiB；FileReader 仅修改对应草稿，读取中禁止保存，替换、手动输入、清空与卸载会取消相关读取。复用原有本地与后端完整快照保存链，schema 支持有界 Data URL 并拒绝 SVG/HTML，无新增 API 或依赖。

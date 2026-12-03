@@ -1,5 +1,9 @@
 # 上游参考与同步边界
 
+## 2026-12-03 背景上传适配（v1.3.2-test.2）
+
+CFSM 后台上传将图片嵌入 appearance_options.custom_bg / custom_bg_mobile 并注入 CSS，不提供 `/themes/user-assets/` 上传目录。本轮修复主题默认背景覆盖该 CSS 的问题：读取有效的桌面/手机图片，再交给既有媒体层。另按用户要求在主题设置内提供亮暗独立文件入口，以 Data URL 通过原有 theme_options 快照保存，每张最多 512 KiB。上游媒体加载效果、图层、过渡和失败回退不变；不改 Worker、数据库、CSP、三网或多来源数据链路。
+
 - 基础移植：allury/CFSM-Glassmorphism，d593caf，MIT。
 - 原主题：sanrokamlan-prog/komari-theme-Glassmorphism，14f26ac，MIT。
 - CFSM 规范：用户指定的 [theme-ai-prompt.md](https://github.com/rcho19/CF-Server-Monitor/blob/main/theme-ai-prompt.md)，2026-11-11 阅读；与 theme-develop.md 配套使用。
