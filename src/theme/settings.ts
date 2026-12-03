@@ -361,11 +361,18 @@ function customColorsText(value: unknown, fallback: string): string {
   return colors ? JSON.stringify(colors) : fallback
 }
 
+export const MAX_BACKGROUND_IMAGE_BYTES = 800 * 1024
+
 export function isSafeBackgroundSource(value: string): boolean {
   const source = value.trim()
   if (source === '') return true
   if (source.startsWith('data:')) {
-    return source.length <= 1_100_000 && /^data:image\/(?:png|jpeg|webp|gif|avif);base64,[A-Za-z0-9+/]+={0,2}$/.test(source)
+    if (source.length > Math.ceil(MAX_BACKGROUND_IMAGE_BYTES / 3) * 4 + 32) return false
+    const match = /^data:image\/(?:png|jpeg|webp|gif|avif);base64,([A-Za-z0-9+/]+={0,2})$/.exec(source)
+    const payload = match?.[1]
+    if (!payload || payload.length % 4 !== 0) return false
+    const padding = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0
+    return payload.length / 4 * 3 - padding <= MAX_BACKGROUND_IMAGE_BYTES
   }
   if (source.startsWith('/') && !source.startsWith('//')) return true
   if (source.toLowerCase().startsWith('local:')) {
@@ -563,10 +570,10 @@ export function validateThemeSettingsDraft(value: ThemeSettings): ThemeDraftIssu
     })
   }
   if (!isSafeBackgroundSource(value.lightBackgroundUrl)) {
-    issues.push({ key: 'lightBackgroundUrl', message: '亮色背景需为 http(s)、站内路径或 512 KiB 以内的 PNG/JPG/WebP/GIF/AVIF 图片。' })
+    issues.push({ key: 'lightBackgroundUrl', message: '亮色背景需为 http(s)、站内路径或 800 KiB 以内的 PNG/JPG/WebP/GIF/AVIF 图片。' })
   }
   if (!isSafeBackgroundSource(value.darkBackgroundUrl)) {
-    issues.push({ key: 'darkBackgroundUrl', message: '暗色背景需为 http(s)、站内路径或 512 KiB 以内的 PNG/JPG/WebP/GIF/AVIF 图片。' })
+    issues.push({ key: 'darkBackgroundUrl', message: '暗色背景需为 http(s)、站内路径或 800 KiB 以内的 PNG/JPG/WebP/GIF/AVIF 图片。' })
   }
   if (!Number.isInteger(value.dataUpdateInterval) || value.dataUpdateInterval < 5 || value.dataUpdateInterval > 60) {
     issues.push({ key: 'dataUpdateInterval', message: '数据更新间隔必须是 5–60 秒的整数。' })

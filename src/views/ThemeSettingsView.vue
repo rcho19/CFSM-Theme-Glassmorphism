@@ -11,7 +11,7 @@ import {
 } from '@/domain/theme-settings-form'
 import { useAppStore } from '@/stores/app'
 import { useThemeSettingsStore } from '@/stores/theme-settings'
-import { isSafeBackgroundSource, THEME_SETTING_KEYS, type ThemeSettings } from '@/theme/settings'
+import { isSafeBackgroundSource, MAX_BACKGROUND_IMAGE_BYTES, THEME_SETTING_KEYS, type ThemeSettings } from '@/theme/settings'
 import { message } from '@/utils/message'
 import { bootstrapKey } from '@/domain/bootstrap'
 import { injectedSiteTitleKey, injectedTitleForPrimary, resolveSiteTitle } from '@/domain/site-title'
@@ -149,8 +149,8 @@ function onImageUpload(key: keyof ThemeSettings, event: Event): void {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  if (file.size > 512 * 1024 || !/^image\/(png|jpeg|webp|gif|avif)$/.test(file.type)) {
-    message.info('请选择 512 KiB 以内的 PNG、JPG、WebP、GIF 或 AVIF 图片。')
+  if (file.size > MAX_BACKGROUND_IMAGE_BYTES || !/^image\/(png|jpeg|webp|gif|avif)$/.test(file.type)) {
+    message.info('请选择 800 KiB 以内的 PNG、JPG、WebP、GIF 或 AVIF 图片。')
     return
   }
   imageReaders.get(key)?.abort()
@@ -402,7 +402,7 @@ watch(() => app.themeSettingsAccess, (access) => {
                         :disabled="!fieldEnabled(field)"
                         @change="onImageUpload(field.key, $event)"
                       >
-                      <small>每张最多 512 KiB。选择后预览，使用右侧保存按钮写入本机或 CFSM。</small>
+                      <small>每张最多 800 KiB。选择后预览，使用右侧保存按钮写入本机或 CFSM。</small>
                       <button type="button" :disabled="!fieldEnabled(field)" @click.prevent="inheritBackground(field.key)">
                         使用后台上传背景
                       </button>

@@ -114,6 +114,16 @@ describe('theme settings schema', () => {
     expect(store.runtime.darkBackgroundUrl).toBe(dark)
   })
 
+  it('允许每张 800 KiB，拒绝超出一字节和不完整 Base64', () => {
+    for (const size of [512 * 1024 + 1, 800 * 1024]) {
+      const image = 'data:image/webp;base64,' + Buffer.alloc(size).toString('base64')
+      expect(resolveBackgroundSource(image)).toBe(image)
+    }
+    const oversized = 'data:image/webp;base64,' + Buffer.alloc(800 * 1024 + 1).toString('base64')
+    expect(resolveBackgroundSource(oversized)).toBe('')
+    expect(resolveBackgroundSource('data:image/png;base64,AAA')).toBe('')
+  })
+
   it('normalizes key lists, Beijing mode and safe local background paths', () => {
     expect(parseSettingKeys('cpu, memory\ncpu  disk')).toEqual(['cpu', 'memory', 'disk'])
     expect(resolveThemeMode('beijing', false, new Date('2026-01-01T02:00:00Z'))).toBe('light')
@@ -132,8 +142,8 @@ describe('theme settings store', () => {
   it('亮暗图片分别保存到本地与后端，重新初始化仍保留两张图片', async () => {
     const storage = new MemoryStorage()
     storage.setItem(STORAGE_KEYS.jwt, 'fixture-jwt')
-    const light = 'data:image/png;base64,aGVsbG8='
-    const dark = 'data:image/webp;base64,Ynl0ZXM='
+    const light = 'data:image/png;base64,' + Buffer.alloc(800 * 1024, 1).toString('base64')
+    const dark = 'data:image/webp;base64,' + Buffer.alloc(800 * 1024, 2).toString('base64')
     const store = useThemeSettingsStore()
     store.initialize(storage)
     store.hydrateBackend({ futureOption: 'keep' }, 'auto', true)
