@@ -12,17 +12,12 @@ import {
   validateThemeSettingsDraft,
 } from '@/theme/settings'
 
-/*
- * 基线是 Komari Glassmorphism v3.3.7 的 `komari-theme.json`：它的
- * `configuration.data` 里 8 条 `type: "title"` 就是分组，分组之间的条目就是字段顺序。
- * CFSM 没有 managed 表单机制，设置页由主题自己渲染，因此这份注册表必须逐条对上，
- * 否则页面又会像第 2 轮那样漏项、并组。
- */
-const UPSTREAM_GROUPS: ReadonlyArray<{ title: string, keys: readonly string[] }> = [
+// 本项目设置分组与界面顺序。
+const EXPECTED_GROUPS: ReadonlyArray<{ title: string, keys: readonly string[] }> = [
   { title: '三网 · 历史窗口', keys: ['threeNetEnabled', 'threeNetSparkline'] },
   {
     title: '01 · 基础与外观',
-    keys: ['themeMode', 'dataUpdateInterval', 'defaultViewMode', 'nodeCardSize'],
+    keys: ['themeMode', 'defaultViewMode', 'nodeCardSize'],
   },
   {
     title: '02 · 首页布局',
@@ -71,26 +66,26 @@ const UPSTREAM_GROUPS: ReadonlyArray<{ title: string, keys: readonly string[] }>
 
 /*
  * CFSM 公开接口确实不提供的两项：设置页不渲染，避免出现点了没反应的控件。
- * 它们仍留在 48 项 schema 与保存快照中——保存协议要求发送完整对象。
+ * 它们仍留在 当前 schema 与保存快照中——保存协议要求发送完整对象。
  * 正式版待办见 `docs/todo.md` TODO-02。
  */
 // threeNetBindings 由专用线路选择器负责，不再暴露原始 JSON 输入框。
 const BACKLOG_KEYS: readonly string[] = ['rpcTransportMode', 'visitorInfoEnabled', 'threeNetBindings']
 
-describe('设置页字段注册表与上游清单一致', () => {
-  it('分组标题与顺序逐条对应 komari-theme.json', () => {
+describe('设置页字段注册表', () => {
+  it('分组标题与顺序符合本项目清单', () => {
     expect(THEME_SETTINGS_FORM.map((group) => group.title)).toEqual(
-      UPSTREAM_GROUPS.map((group) => group.title),
+      EXPECTED_GROUPS.map((group) => group.title),
     )
   })
 
-  it('每个分组内的字段顺序与上游一致', () => {
-    for (const [index, group] of UPSTREAM_GROUPS.entries()) {
+  it('每个分组内的字段顺序符合预期', () => {
+    for (const [index, group] of EXPECTED_GROUPS.entries()) {
       expect(THEME_SETTINGS_FORM[index]?.fields.map((field) => field.key)).toEqual(group.keys)
     }
   })
 
-  it('除两项待办外，每项设置都有且只有一个控件', () => {
+  it('除单独处理的三项外，每项设置都有且只有一个控件', () => {
     const keys: string[] = THEME_FORM_FIELDS.map((field) => field.key)
     expect(keys).toHaveLength(THEME_SETTING_KEYS.length - BACKLOG_KEYS.length)
     expect(new Set(keys).size).toBe(keys.length)
@@ -100,7 +95,7 @@ describe('设置页字段注册表与上游清单一致', () => {
     }
   })
 
-  it('两项待办仍留在 schema 里，保存快照不会因此缺项', () => {
+  it('单独处理的字段仍留在 schema 里，保存快照不会因此缺项', () => {
     for (const key of BACKLOG_KEYS) expect(THEME_SETTING_KEYS).toContain(key)
   })
 
@@ -148,25 +143,6 @@ describe('设置页字段注册表与上游清单一致', () => {
     settings.hideEarth = true
     expect(isFieldEnabled(field('earthRenderer'), settings)).toBe(false)
     expect(isFieldEnabled(field('stopEarth'), settings)).toBe(false)
-  })
-
-  /*
-   * 这条说明此前写着「服务端约 5 秒合并一批」，来源是 POST 上报路径的合并窗口常量。
-   * 真实站点走 WSS，实测推送节奏跟随站点自己的上报配置（实测每节点约 2 秒一次），
-   * 与那个 5 秒无关。下限 5 秒的真实理由是回退轮询每跳要重取配置与节点列表。
-   */
-  it('旧轮询设置明确标为禁用，不允许绕过官方请求预算', () => {
-    const field = THEME_FORM_FIELDS.find((item) => item.key === 'dataUpdateInterval')
-    expect(field?.help).toContain('自动 REST 轮询已禁用')
-    expect(field?.enabled?.(cloneThemeSettings(DEFAULT_THEME_SETTINGS))).toBe(false)
-    expect(field?.note).not.toContain('一批')
-    expect(field?.note).not.toMatch(/约 ?5 ?秒/)
-  })
-
-  it('数据更新间隔的输入下限与运行时钳制一致', () => {
-    const field = THEME_FORM_FIELDS.find((item) => item.key === 'dataUpdateInterval')
-    expect(field?.min).toBe(5)
-    expect(field?.max).toBe(60)
   })
 
   /*

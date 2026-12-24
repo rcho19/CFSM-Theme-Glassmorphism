@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import OfflineDuration from '@/components/OfflineDuration.vue'
 import { computed } from 'vue'
 import type { GlassServer } from '@/types/glassmorphism'
 import type { NodeCardSize } from '@/theme/settings'
@@ -141,10 +142,10 @@ function pad(value: number): string {
   return String(value).padStart(2, '0')
 }
 
-/** 上游离线遮罩显示 `formatDateTime(node.time)`：`YYYY-MM-DD HH:mm:ss`，不带前缀。 */
+/** 离线估算下方保留可核对的末次上报时间。 */
 const offlineText = computed(() => {
   const timestamp = normalizeTimestampMilliseconds(props.server.lastUpdated)
-  if (timestamp === null) return '尚无上报'
+  if (timestamp === null || timestamp <= 0 || timestamp > Date.now()) return '无有效上报时间'
   const date = new Date(timestamp)
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} `
     + `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
@@ -562,8 +563,8 @@ function hideMissingImage(event: Event): void {
         <span v-for="tag in server.tags" :key="tag" class="node-tag">{{ tag }}</span>
       </div>
 
-      <div v-if="!server.online" class="node-card__offline" aria-hidden="true">
-        <strong>离线</strong>
+      <div v-if="!server.online" class="node-card__offline">
+        <strong><OfflineDuration :last-updated="server.lastUpdated" /></strong>
         <span>{{ offlineText }}</span>
       </div>
     </div>

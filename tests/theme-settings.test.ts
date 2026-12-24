@@ -59,8 +59,8 @@ describe('theme settings schema', () => {
     expect(createThemeOptionsSnapshot(settings).hideThemeSettingsWhenLoggedOut).toBe(true)
   })
   it('normalizes the original fields and three new network settings across all layers', () => {
-    expect(THEME_SETTING_KEYS).toHaveLength(52)
-    expect(Object.keys(createThemeOptionsSnapshot(resolveThemeSettings({}, {})))).toHaveLength(52)
+    expect(THEME_SETTING_KEYS).toHaveLength(51)
+    expect(Object.keys(createThemeOptionsSnapshot(resolveThemeSettings({}, {})))).toHaveLength(51)
     const backend = {
       themeMode: 'dark',
       offlineNodesLast: false,
@@ -628,27 +628,13 @@ describe('non-authoritative cold-start site theme hint', () => {
   })
 })
 
-/*
- * 「数据更新间隔」的取值范围。
- *
- * 运行时一直把低于 5 秒的值按 5 秒执行（`MIN_FALLBACK_INTERVAL_MS`），但 schema 此前
- * 允许 1–60，界面也让人填 2——填进去的数字和实际执行的不是一回事。现在两边统一到 5–60：
- * 低于下限的旧值在读取时归一到默认值，页面显示的就是真正会执行的间隔。
- */
-describe('data update interval bounds', () => {
-  it('rejects a stored value below the runtime floor', () => {
-    const resolved = resolveThemeSettings({ dataUpdateInterval: 2 }, {})
-    expect(resolved.dataUpdateInterval).toBe(5)
-  })
-
-  it('keeps values inside the supported range', () => {
-    expect(resolveThemeSettings({ dataUpdateInterval: 5 }, {}).dataUpdateInterval).toBe(5)
-    expect(resolveThemeSettings({ dataUpdateInterval: 30 }, {}).dataUpdateInterval).toBe(30)
-    expect(resolveThemeSettings({ dataUpdateInterval: 60 }, {}).dataUpdateInterval).toBe(60)
-    expect(resolveThemeSettings({ dataUpdateInterval: 61 }, {}).dataUpdateInterval).toBe(5)
-  })
-
-  it('defaults to the floor rather than a value that can never run', () => {
-    expect(resolveThemeSettings({}, {}).dataUpdateInterval).toBe(5)
-  })
+it('移除旧轮询键并保留无关后端字段', () => {
+  const old = { dataUpdateInterval: 15, futureKey: true }
+  expect(themeStorageSnapshot(old).overrides).toEqual({ futureKey: true })
+  expect(parseThemeStorageSnapshot(JSON.stringify({ version: 1, overrides: old }))?.overrides).toEqual({ futureKey: true })
+  const resolved = resolveThemeSettings(old, old)
+  expect(resolved).not.toHaveProperty('dataUpdateInterval')
+  const snapshot = createThemeOptionsSnapshot(resolved, old)
+  expect(snapshot).not.toHaveProperty('dataUpdateInterval')
+  expect(snapshot.futureKey).toBe(true)
 })

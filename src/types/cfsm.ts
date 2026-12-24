@@ -74,7 +74,20 @@ export interface ProviderTags {
   org: string | null
 }
 
+export interface Presence {
+  state: 'online' | 'offline-explicit' | 'offline-expired' | 'unknown'
+  at: number | null
+  source: 'report' | 'event' | 'receipt' | 'unknown'
+}
+
+export interface RateState {
+  state: 'missing' | 'fresh' | 'stale' | 'cleared'
+  measuredAt: number | null
+}
+
 export interface CfsmServer {
+  presence: Presence
+  rates: { in: RateState, out: RateState }
   latencyWindowUpdatedAt?: number
   id: string
   source: ApiSource
@@ -180,6 +193,8 @@ export interface ServerSourcesResult {
 }
 
 export interface HistoryPoint {
+  sampleFields?: string[]
+  breakAfter?: boolean
   timestamp: number
   cpu: NullableNumber
   gpus: GpuMetrics[]
@@ -227,6 +242,9 @@ export type CfsmSocketState =
   | 'connecting'
   | 'open'
   | 'backoff'
+  | 'reconnecting'
+  | 'denied'
+  | 'paused'
   | 'unavailable'
   | 'timed-out'
   | 'closed'
@@ -238,6 +256,8 @@ export interface CfsmSocketSubscription {
 }
 
 export interface CfsmRealtimeSample {
+  envelopeTime?: boolean
+  receivedAt?: number
   serverId: string
   timestamp: NullableNumber
   data: Record<string, unknown>

@@ -1,5 +1,9 @@
 # CFSM API 映射
 
+## v1.3.3 实时数据
+
+公开端点、订阅协议和写入范围保持不变。WS 数据中的 `sample_timestamp`、`last_updated` 优先于外层批次时间。只有批次时间的样本保留来源标识，接收时间仅供本地活跃窗口与实时绘图使用。纯状态事件不修改末次采集时间。速率缺字段保留原方向，明确 `null` 清空，非负有限数值含 0 有效。连接中断只将速率降为快照，不把节点标为离线。1008 停止自动重试，允许用户手动重连。
+
 > 2026-11-13 请求预算补充：从详情/设置主动返回已缓存首页时补一次 `/api/servers`（按配置来源），配置仍复用缓存；从实时返回历史时补一次 `/api/history/all`，同范围重复选择不继续请求，负载/延迟共用结果。浏览器恢复可见的既有补快照规则不变，不启用轮询或缓存绕过参数。服务端历史缓存可能让新请求仍返回较早样本，不伪造当前点。
 
 > 1.3.0-dev.1 更新：网络与安全约束以 `IMPLEMENTATION_SPEC.md`、`SECURITY.md` 为准。禁用第三方自动汇率请求及所有定时 REST 回退；配置按来源缓存；详情默认 0.167 小时且共用历史。后台入口统一 `/admin#/admin`。历史段落保留作为上游移植记录。
@@ -117,15 +121,15 @@ WebSocket 侧已确认：`latestReportUpdates[].samples[].data` 只含标量探�
 
 1. 首页先按 base 读取列表，再为每个有节点的 base 建立独立 `subscribe=all` 连接。
 2. 连接成功后发送 `{ type: "subscribe", scope: "all", ids }`，ids 去重、校验且只属于当前 base；不发送订阅消息不会收到更新。
-3. `batchUpdate.updates[].samples[]` 从第一个有效的 `data || payload || metrics` 增量对象读取，按 sample、update、message 的真实时间戳顺序回退，再按字段合并到现有 REST 实体。缺失字段不会被覆盖为 null、0 或空值。
-   旧四线路和 Node 1–4 的 Ping/Loss 都走同一 presence-based merge；payload 中明确出现的 `false`、`null`、`0` 和普通数字都会覆盖对应旧值，未出现的 probe 字段保持不变。
-4. 首页把同一轮内分批抵达的节点消息收齐后跨 base 一次性写入 store。收集窗口由最快 `wss_report_interval` 推导且短于下一轮上报；原始样本不丢弃、不平均，首页总上行/总下行因此每轮只重算一次。
-5. 页面隐藏时主动关闭全部连接；重新可见时先执行 REST revalidate，再按最新节点集合恢复订阅。
+3. 从 `batchUpdate.updates[].samples[]` 的 `data`、`payload`、`metrics` 中取第一个有效对象。`sample_timestamp` 优先。纯状态帧忽略旧的 `last_updated`，使用事件时间判断先后，不改写末次采集。更新或消息的外层时间只用于排序和过期校验。相同时间明确离线优先。
+   Probe 字段保留 `false`、`null`、`0` 和其他数字的区别。REST 与 WS 恢复失效或清空的速率时，有时间的样本必须晚于原方向记录，且不能早于当前上下线事件。无时间的 WS 增量按接收顺序处理。
+4. 首页首批和空闲后立即提交。连续推送在一秒窗口内跨来源合并，按顺序处理每条增量。明确离线立即提交该节点的待处理事件。
+5. 页面隐藏时主动关闭连接，恢复可见时先补一次 REST 快照，再恢复允许订阅的来源。主动关闭不标记网络故障。
 6. `frontend_ws_timeout_minutes` 只接受 0–1440 的整数。正数时限到达后停止连接，由用户明确选择继续新连接或保持暂停。
-7. 网络或策略失败采用 1–30 秒有界指数退避，并确保每条连接只有一个待执行重试；不可用期间启用单个 60 秒 REST 补偿循环。REST 503 保留已有来源快照并显示来源错误，不生成替代数据。
-8. 同源非公开站点依赖 CFSM cookie；跨源才把 JWT 放入 `token` 查询参数。Turnstile 不参与 WebSocket 验证。
-9. 详情使用 owning base 的 `subscribe=<id>`，并在 open 后发送同 ID scope 的订阅帧来激活实时上报；该帧的 `ids` 为空，既不使用 all-scope，也不订阅其他节点。隐藏时关闭，可见时先补单节点 REST 再恢复；失败时只有一个低频 `/api/server` 补偿循环。
-10. 详情负载图的「实时」档位先复用已加载 History 的最近 10 分钟，必要时才补取 10 分钟 History，再逐条消费 `batchUpdate.samples[]`：样本时间兼容秒/毫秒，指标继续按 partial update 合并，每条真实样本都进入最近 10 分钟缓冲。前端不对 Agent 配置的 `wss_report_interval` 做 10 秒降采样；不同密度只按时间轴排列，超过 1 分钟没有真实样本才画断点。
+7. 网络故障按 1–30 秒指数退避，最多重试十次。1008 策略拒绝后停止自动重试，切回前台仍保留拒绝状态。首页和详情均不启用定时 REST 轮询。
+8. 同源使用 CFSM Cookie 鉴权，跨源匿名。WebSocket URL 不携带本地 JWT 或 Turnstile 凭据。
+9. 详情向节点所属来源发送 `subscribe=<id>`，连接打开后发送相同 scope 和空 `ids` 的订阅帧。恢复可见时先补一次 `/api/server` 快照。
+10. 实时图优先复用最近十分钟历史，必要时才补取。按实际字段合并同刻样本，保留 `breakAfter`。断线、明确离线或过期才标记断点，采样间隔本身不触发断点。
 
 CFSM `main` 的 `theme-develop.md` 类型定义与末尾展示约定已公开 Node 1–4 probe 字段和三态语义。其 `/api/config` 示例与 `SiteConfig` 示例目前漏列 `node_1_name..node_4_name`，但同一文档明确指定这些名称，且官方公开 `/api/config` handler 与官方前端都已返回/读取它们；本主题据此按公开接口兼容，并保留旧版本 fallback。
 

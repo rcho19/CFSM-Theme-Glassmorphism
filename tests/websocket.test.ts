@@ -56,6 +56,39 @@ function memoryStorage(values: Record<string, string>): Storage {
 afterEach(() => vi.useRealTimers())
 
 describe('CFSM WebSocket transport', () => {
+  it('detects stalled handshakes and missing heartbeats without requiring node samples', () => {
+    vi.useFakeTimers()
+    const sockets: FakeSocket[] = []
+    const onState = vi.fn()
+    const connection = createCfsmSocket({
+      base: 'https://a.example', ids: ['one'], timeoutMinutes: 0,
+      onSamples: vi.fn(), onTimeout: vi.fn(), onState,
+      socketFactory: () => {
+        const socket = new FakeSocket()
+        sockets.push(socket)
+        return socket
+      },
+    })
+    vi.advanceTimersByTime(15_000)
+    expect(sockets[0]?.closes).toHaveLength(1)
+    expect(onState).toHaveBeenLastCalledWith('backoff')
+    vi.advanceTimersByTime(1000)
+    sockets[1]?.open()
+    expect(onState).toHaveBeenLastCalledWith('reconnecting')
+    sockets[1]?.message({ type: 'hello' })
+    expect(onState).toHaveBeenLastCalledWith('open')
+    vi.advanceTimersByTime(30_000)
+    sockets[1]?.message({ type: 'pong' })
+    vi.advanceTimersByTime(30_000)
+    sockets[1]?.message({ type: 'unknown' })
+    vi.advanceTimersByTime(15_000)
+    expect(onState).toHaveBeenLastCalledWith('backoff')
+    sockets[1]?.message({ type: 'pong' })
+    expect(onState).toHaveBeenLastCalledWith('backoff')
+    connection.close()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('stops after ten failed retries instead of reconnecting forever', () => {
     vi.useFakeTimers()
     const sockets: FakeSocket[] = []
@@ -282,6 +315,7 @@ describe('CFSM WebSocket transport', () => {
     sockets[0]?.remoteClose(1006)
     vi.advanceTimersByTime(1_000)
     sockets[1]?.open()
+    sockets[1]?.message({ type: 'pong' })
     vi.advanceTimersByTime(10_000)
     sockets[1]?.remoteClose(1006)
     vi.advanceTimersByTime(999)
@@ -310,7 +344,9 @@ describe('CFSM WebSocket transport', () => {
     })
 
     sockets[0]?.open()
-    vi.advanceTimersByTime(60_000)
+    vi.advanceTimersByTime(30_000)
+    sockets[0]?.message({ type: 'pong' })
+    vi.advanceTimersByTime(30_000)
     expect(timedOut).toHaveBeenCalledOnce()
     expect(sockets[0]?.closes).toContainEqual({
       code: 1000,
@@ -325,7 +361,7 @@ describe('CFSM WebSocket transport', () => {
     vi.useFakeTimers()
     const sockets: FakeSocket[] = []
     const states: string[] = []
-    createCfsmSocket({
+    const connection = createCfsmSocket({
       base: 'https://a.example',
       ids: ['node-a'],
       timeoutMinutes: 0,
@@ -342,6 +378,26 @@ describe('CFSM WebSocket transport', () => {
     sockets[0]?.remoteClose(1008)
     vi.advanceTimersByTime(120_000)
     expect(sockets).toHaveLength(1)
-    expect(states.at(-1)).toBe('unavailable')
+    expect(states.at(-1)).toBe('denied')
+    connection.updateIds(['node-b'])
+    expect(sockets).toHaveLength(1)
   })
+})
+
+it('手动恢复等待应用响应，空样本不确认恢复', () => {
+  vi.useFakeTimers()
+  const socket = new FakeSocket()
+  const onState = vi.fn()
+  const connection = createCfsmSocket({
+    base: 'https://a.example', ids: ['one'], timeoutMinutes: 0, recovering: true,
+    onSamples: vi.fn(), onState, onTimeout: vi.fn(), socketFactory: () => socket,
+  })
+  socket.open()
+  for (const data of [{}, { cpu: 'oops' }, { cpu: null }, { cpu: 10, last_updated: Date.now() - 1800000 }]) {
+    socket.message({ type: 'batchUpdate', updates: [{ serverId: 'one', samples: [{ data }] }] })
+  }
+  expect(onState).toHaveBeenLastCalledWith('reconnecting')
+  socket.message({ type: 'pong' })
+  expect(onState).toHaveBeenLastCalledWith('open')
+  connection.close()
 })

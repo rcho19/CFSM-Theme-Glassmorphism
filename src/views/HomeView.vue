@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRealtimeNotices } from '@/composables/useRealtimeNotices'
 import { computed, inject, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
@@ -216,7 +217,8 @@ const allOffline = computed(() => summary.value.total > 0 && summary.value.onlin
 // 页脚与上游一样用英文；状态只说访客能理解的结果，不出现 REST / WebSocket 这类实现细节。
 const realtimeLabel = computed(() => {
   if (realtime.status === 'live') return 'Live updates'
-  if (realtime.status === 'fallback') return 'Polling updates'
+  if (realtime.status === 'reconnecting') return 'Reconnecting'
+  if (realtime.status === 'unavailable') return 'Live updates unavailable'
   if (realtime.status === 'timed-out') return 'Live updates timed out'
   if (realtime.status === 'paused') return 'Live updates paused'
   if (realtime.status === 'connecting') return 'Connecting live updates'
@@ -246,6 +248,11 @@ watch(groups, (nextGroups) => {
 // 首页由 KeepAlive 保留，离开后侦听仍在运行（与 Komari 的 isViewActive 一样区分前台）：
 // 只有首页在前台时才改网页标题，否则停留详情页期间配置重读、站点名变化会把详情页的标题改掉。
 const viewActive = ref(true)
+useRealtimeNotices(() => viewActive.value ? serverStore.collections.map(({ source }) => ({
+  key: source.base,
+  label: showSource.value ? source.label : undefined,
+  state: realtime.sourceStates[source.base],
+})) : [], realtime.retry)
 let homeReady = false
 let activationRevision = 0
 let refreshInFlight: Promise<void> | null = null
@@ -294,6 +301,9 @@ watch(() => app.credentialRevision, () => {
 async function refresh(): Promise<void> {
   await refreshRest()
   realtime.sync()
+  for (const [base, state] of Object.entries(realtime.sourceStates)) {
+    if (state === 'unavailable' || state === 'denied') realtime.retry(base)
+  }
 }
 
 /**
@@ -463,21 +473,12 @@ onUnmounted(() => realtime.stop())
         </div>
 
         <div
-          v-if="realtime.fallbackActive"
-          class="notice notice--warning"
-          role="status"
-        >
-          <strong>实时连接暂不可用</strong>
-          <span>暂时改为每 {{ theme.runtime.dataUpdateInterval }} 秒刷新一次，连接恢复后会自动切回实时更新。</span>
-        </div>
-
-        <div
           v-if="allOffline"
           class="notice notice--offline"
           role="status"
         >
-          <strong>所有节点都已离线</strong>
-          <span>显示的是各节点离线前最后一次上报的数据。</span>
+          <strong>最近数据中所有节点均离线</strong>
+          <span>显示的是各节点最后一次上报的数据。</span>
         </div>
 
         <template v-if="initialLoading">

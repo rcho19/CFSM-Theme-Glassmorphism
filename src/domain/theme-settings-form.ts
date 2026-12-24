@@ -117,17 +117,6 @@ export const THEME_SETTINGS_FORM: readonly ThemeFieldGroup[] = [
         note: '四个取值原样写入 theme_options.themeMode，「跟随系统」存的就是 system；读取时兼容历史值 auto，按 system 处理。',
       },
       {
-        key: 'dataUpdateInterval',
-        label: '数据更新间隔',
-        kind: 'number',
-        min: 5,
-        max: 60,
-        unit: '秒',
-        help: '旧配置兼容字段；依据 CFSM 额度规范，自动 REST 轮询已禁用。实时数据由 WS 推送。',
-        note: '保留旧值供回滚使用，本版不能通过该字段开启轮询。',
-        enabled: () => false,
-      },
-      {
         key: 'defaultViewMode',
         label: '默认视图模式',
         kind: 'select',

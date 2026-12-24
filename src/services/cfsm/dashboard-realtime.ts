@@ -1,14 +1,15 @@
+import { isDisconnected, isOfflineSample } from './adapters'
 import type { CfsmRealtimeBatch, CfsmRealtimeSample, CfsmSocketState } from '@/types/cfsm'
 import {
   createCfsmSocket,
+  sanitizeSubscriptionIds,
   type CfsmSocketConnection,
   type CfsmSocketOptions,
 } from './websocket'
 
 // 依据 CFSM 主题额度约束，仅通过 WS 实时更新；REST 只用于允许的生命周期事件。
-const DEFAULT_SAMPLE_SETTLE_DELAY_MS = 1_000
+const MIN_COMMIT_INTERVAL_MS = 1_000
 
-type IntervalHandle = ReturnType<typeof setInterval>
 type TimeoutHandle = ReturnType<typeof setTimeout>
 
 export interface DashboardRealtimeSource {
@@ -23,8 +24,6 @@ export interface VisibilitySource {
 }
 
 export interface DashboardRealtimeScheduler {
-  setInterval(callback: () => void, delay: number): IntervalHandle
-  clearInterval(handle: IntervalHandle): void
   setTimeout(callback: () => void, delay: number): TimeoutHandle
   clearTimeout(handle: TimeoutHandle): void
 }
@@ -37,21 +36,17 @@ export interface DashboardRealtimeOptions {
   refreshRest(): Promise<void>
   onSampleBatches(batches: readonly CfsmRealtimeBatch[]): void
   onSourceState(base: string, state: CfsmSocketState): void
-  onFallbackChange(active: boolean): void
   onTimeoutChange(timedOut: boolean): void
   onPausedChange(paused: boolean): void
   createSocket?: DashboardSocketFactory
   documentRef?: VisibilitySource
   scheduler?: DashboardRealtimeScheduler
-  /** 固定值，或每次启动回退轮询时读取的取值函数（设置改了无需重建连接）。 */
-  fallbackIntervalMs?: number | (() => number)
-  /** 同一轮分节点消息的收集窗口；由 Agent `wss_report_interval` 推导，单位毫秒。 */
-  getSampleSettleDelayMs?: () => number
 }
 
 export interface DashboardRealtimeController {
   start(): void
   sync(): void
+  retry(base: string): void
   continueAfterTimeout(): void
   pauseAfterTimeout(): void
   resume(): void
@@ -59,8 +54,6 @@ export interface DashboardRealtimeController {
 }
 
 const defaultScheduler: DashboardRealtimeScheduler = {
-  setInterval: (callback, delay) => globalThis.setInterval(callback, delay),
-  clearInterval: (handle) => globalThis.clearInterval(handle),
   setTimeout: (callback, delay) => globalThis.setTimeout(callback, delay),
   clearTimeout: (handle) => globalThis.clearTimeout(handle),
 }
@@ -75,13 +68,11 @@ export function createDashboardRealtime(
   const createSocket = options.createSocket ?? createCfsmSocket
   const documentRef = options.documentRef ?? defaultDocument()
   const scheduler = options.scheduler ?? defaultScheduler
-  function sampleSettleDelayMs(): number { return DEFAULT_SAMPLE_SETTLE_DELAY_MS }
+  let lastCommitAt: number | null = null
   const connections = new Map<string, CfsmSocketConnection>()
-  const states = new Map<string, CfsmSocketState>()
-  const pendingSamples = new Map<string, CfsmRealtimeSample[]>()
-  let fallbackTimer: IntervalHandle | null = null
+  const failures = new Map<string, CfsmSocketState>()
+  const dirty = new Map<string, CfsmRealtimeSample[]>()
   let sampleFlushTimer: TimeoutHandle | null = null
-  let fallbackActive = false
   let refreshInFlight: Promise<void> | null = null
   let started = false
   let disposed = false
@@ -95,39 +86,49 @@ export function createDashboardRealtime(
 
   function flushPendingSamples(): void {
     sampleFlushTimer = null
-    if (pendingSamples.size === 0 || disposed || !visible() || timedOut || paused) {
-      pendingSamples.clear()
+    if (dirty.size === 0 || disposed || !visible() || timedOut || paused) {
+      dirty.clear()
       return
     }
-    const batches = [...pendingSamples].map(([base, samples]) => ({ base, samples }))
-    pendingSamples.clear()
+    const batches = [...dirty].map(([base, samples]) => ({ base, samples }))
+    dirty.clear()
+    lastCommitAt = performance.now()
     options.onSampleBatches(batches)
   }
 
   function queueSamples(base: string, samples: readonly CfsmRealtimeSample[]): void {
     if (samples.length === 0 || disposed || !visible() || timedOut || paused) return
-    const pending = pendingSamples.get(base)
-    if (pending) pending.push(...samples)
-    else pendingSamples.set(base, [...samples])
-    if (sampleFlushTimer === null) {
-      sampleFlushTimer = scheduler.setTimeout(flushPendingSamples, sampleSettleDelayMs())
+    const receivedAt = Date.now()
+    const queued = samples.map(sample => sample.timestamp === null || sample.envelopeTime
+      ? { ...sample, receivedAt } : sample)
+    const pending = dirty.get(base) ?? []
+    pending.push(...queued)
+    dirty.set(base, pending)
+    // 明确离线是状态切换，立即提交该节点的前序事件，其他节点仍按原节奏刷新。
+    const offline = new Set(samples.filter(isOfflineSample).map(sample => sample.serverId))
+    if (offline.size) {
+      const remaining = pending.filter(sample => !offline.has(sample.serverId))
+      if (remaining.length) dirty.set(base, remaining)
+      else clearPendingSamples(base)
+      options.onSampleBatches([{ base, samples: pending.filter(sample => offline.has(sample.serverId)) }])
+      if (!remaining.length) return
     }
+    if (sampleFlushTimer !== null) return
+    // 空闲后立即显示新值。连续推送只等到上次提交满一秒，后续消息不重置计时。
+    const remaining = lastCommitAt === null ? 0 : MIN_COMMIT_INTERVAL_MS - (performance.now() - lastCommitAt)
+    if (remaining <= 0) flushPendingSamples()
+    else sampleFlushTimer = scheduler.setTimeout(flushPendingSamples, Math.ceil(remaining))
   }
 
   function clearPendingSamples(base?: string): void {
-    if (base !== undefined) pendingSamples.delete(base)
-    else pendingSamples.clear()
-    if (pendingSamples.size > 0 || sampleFlushTimer === null) return
+    if (base !== undefined) dirty.delete(base)
+    else {
+      dirty.clear()
+      lastCommitAt = null
+    }
+    if (dirty.size > 0 || sampleFlushTimer === null) return
     scheduler.clearTimeout(sampleFlushTimer)
     sampleFlushTimer = null
-  }
-
-  function stopFallback(): void {
-    if (fallbackTimer !== null) scheduler.clearInterval(fallbackTimer)
-    fallbackTimer = null
-    if (!fallbackActive) return
-    fallbackActive = false
-    options.onFallbackChange(false)
   }
 
   async function refreshAndSync(revision = visibilityRevision): Promise<void> {
@@ -148,26 +149,29 @@ export function createDashboardRealtime(
     }
   }
 
-  function updateFallback(): void {
-    // 官方额度边界：断线只走 WS 指数退避，不启动 REST 轮询。
-    stopFallback()
-  }
-
   function closeConnections(): void {
-    const current = [...connections.values()]
-    connections.clear()
-    for (const connection of current) connection.close()
+    for (const [base, connection] of connections) {
+      // 1008 已关闭底层连接。保留拒绝状态，只有手动重试可替换它。
+      if (!disposed && failures.get(base) === 'denied') continue
+      connections.delete(base)
+      connection.close()
+    }
   }
 
-  function handleTimeout(): void {
+  function handleTimeout(trigger: string): void {
     if (timedOut || disposed) return
     timedOut = true
     paused = false
+    // 到期是整页决策。其他连接随后只收到 closed，必须先按到期保护每个来源。
+    for (const base of connections.keys()) {
+      if (failures.get(base) === 'denied') continue
+      failures.set(base, 'timed-out')
+      if (base !== trigger) options.onSourceState(base, 'timed-out')
+    }
     options.onPausedChange(false)
     options.onTimeoutChange(true)
     clearPendingSamples()
     closeConnections()
-    stopFallback()
   }
 
   function sync(): void {
@@ -181,12 +185,19 @@ export function createDashboardRealtime(
     for (const [base, connection] of connections) {
       const source = sources.get(base)
       if (source) {
-        clearPendingSamples(base)
+        // 刷新同一来源时，保留聚合窗口内已收到且仍属于当前订阅的增量。
+        const pending = dirty.get(base)
+        if (pending) {
+          const ids = new Set(sanitizeSubscriptionIds(source.ids))
+          const retained = pending.filter(sample => ids.has(sample.serverId))
+          if (retained.length) dirty.set(base, retained)
+          else clearPendingSamples(base)
+        }
         connection.updateIds(source.ids)
         sources.delete(base)
       } else {
         connections.delete(base)
-        states.delete(base)
+        failures.delete(base)
         clearPendingSamples(base)
         connection.close()
       }
@@ -195,19 +206,21 @@ export function createDashboardRealtime(
     for (const source of sources.values()) {
       const connection = createSocket({
         base: source.base,
+        recovering: failures.has(source.base),
         ids: source.ids,
         timeoutMinutes: options.getTimeoutMinutes(),
         onSamples: (samples) => queueSamples(source.base, samples),
         onState: (state) => {
-          states.set(source.base, state)
+          if (isDisconnected(state)) {
+            failures.set(source.base, state)
+            clearPendingSamples(source.base)
+          } else if (state === 'open' || state === 'reconnecting') failures.delete(source.base)
           options.onSourceState(source.base, state)
-          updateFallback()
         },
-        onTimeout: handleTimeout,
+        onTimeout: () => handleTimeout(source.base),
       })
       connections.set(source.base, connection)
     }
-    updateFallback()
   }
 
   function handleVisibilityChange(): void {
@@ -215,7 +228,6 @@ export function createDashboardRealtime(
     if (!visible()) {
       clearPendingSamples()
       closeConnections()
-      stopFallback()
       return
     }
     if (timedOut || paused) return
@@ -230,6 +242,14 @@ export function createDashboardRealtime(
       if (visible()) sync()
     },
     sync,
+    retry(base) {
+      const failure = failures.get(base)
+      if ((failure !== 'denied' && failure !== 'unavailable') || disposed || !visible() || timedOut || paused) return
+      failures.set(base, 'reconnecting')
+      connections.get(base)?.close()
+      connections.delete(base)
+      sync()
+    },
     continueAfterTimeout() {
       if (disposed) return
       timedOut = false
@@ -246,7 +266,6 @@ export function createDashboardRealtime(
       options.onPausedChange(true)
       clearPendingSamples()
       closeConnections()
-      stopFallback()
     },
     resume() {
       if (disposed) return
@@ -263,8 +282,6 @@ export function createDashboardRealtime(
       documentRef?.removeEventListener('visibilitychange', handleVisibilityChange)
       clearPendingSamples()
       closeConnections()
-      stopFallback()
-      states.clear()
     },
   }
 }

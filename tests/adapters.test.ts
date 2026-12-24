@@ -109,7 +109,7 @@ describe('CFSM wire adapters', () => {
       ram_used: 4096,
       ip_v4: '1',
       ip_v6: '0',
-      last_updated: 1_000_000,
+      last_updated: 1_800_000_000_000,
       gpu_info: '[{"id":"0","name":"RTX","info":13}]',
       disk: {
         read_bps: 4096,
@@ -121,7 +121,7 @@ describe('CFSM wire adapters', () => {
       },
       ping: [{ ts: 999_000, ct: 20, cu: false, cm: null, bd: 30 }],
       loss: [],
-    }, source, 1_120_000)
+    }, source, 1_800_000_120_000)
 
     expect(server.online).toBe(true)
     expect(server.tags).toEqual(['prod', 'edge'])
@@ -298,7 +298,7 @@ describe('CFSM wire adapters', () => {
       }],
     })
     const merged = samples.reduce<CfsmServer>(
-      (server, sample) => mergeRealtimeSample(server, sample, 10),
+      (server, sample) => mergeRealtimeSample(server, sample, 3_100),
       initial,
     )
 
@@ -358,14 +358,14 @@ describe('CFSM wire adapters', () => {
       disk_used: 50_000,
       net_rx: 1234,
       gpu_info: [{ id: '0', name: 'GPU', info: 25 }],
-      last_updated: 1_000,
-    }, source, 1_000)
+      last_updated: 1_800_000_000_000,
+    }, source, 1_800_000_000_000)
 
     const merged = mergeRealtimeSample(server, {
       serverId: 'node-1',
-      timestamp: 2_000,
+      timestamp: 1_800_000_002,
       data: { cpu: 22, ram_used: 4096, net_in_speed: 512 },
-    }, 2_100)
+    }, 1_800_000_002_100)
 
     expect(merged).toMatchObject({
       name: 'Tokyo edge',
@@ -379,8 +379,8 @@ describe('CFSM wire adapters', () => {
       diskUsed: 50_000,
       networkReceived: 1234,
       networkInSpeed: 512,
-      timestamp: 2_000,
-      lastUpdated: 2_100,
+      timestamp: 1_800_000_002,
+      lastUpdated: 1_800_000_002_000,
     })
     expect(merged.gpus).toEqual([{ id: '0', name: 'GPU', utilization: 25 }])
   })
@@ -393,14 +393,14 @@ describe('CFSM wire adapters', () => {
 
     const unchanged = mergeRealtimeSample(server, {
       serverId: 'node-1',
-      timestamp: 1,
+      timestamp: 1_800_000_000_000,
       data: { cpu: 0 },
-    })
+    }, 1_800_000_000_000)
     const cleared = mergeRealtimeSample(unchanged, {
       serverId: 'node-1',
-      timestamp: 2,
+      timestamp: 1_800_000_000_000,
       data: { disk: null },
-    })
+    }, 1_800_000_000_000)
 
     expect(unchanged.diskIo?.readBps).toBe(128)
     expect(cleared.diskIo).toBeUndefined()

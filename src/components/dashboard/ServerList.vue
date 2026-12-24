@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { combinedRate } from '@/domain/realtime-metrics'
+import OfflineDuration from '@/components/OfflineDuration.vue'
 import { useVirtualList } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import type { GlassServer } from '@/types/glassmorphism'
@@ -114,10 +116,7 @@ function metric(server: GlassServer, key: Exclude<SortColumn, 'name'>): number |
     case 'mem': return ratio(server.memory.used, server.memory.total)
     case 'disk': return ratio(server.disk.used, server.disk.total)
     case 'traffic': return trafficPercent(server)
-    case 'rate': {
-      const { inSpeed, outSpeed } = server.network
-      return inSpeed === null && outSpeed === null ? null : (inSpeed ?? 0) + (outSpeed ?? 0)
-    }
+    case 'rate': return combinedRate(server)
   }
 }
 
@@ -392,7 +391,8 @@ function hideMissingImage(event: Event): void {
               </div>
 
               <div class="node-list__cell">
-                <span class="node-list__sub">{{ formatUptime(server.bootTime) }}</span>
+                <span v-if="server.online" class="node-list__sub">{{ formatUptime(server.bootTime) }}</span>
+                <OfflineDuration v-else class="node-list__sub" :last-updated="server.lastUpdated" />
                 <span class="node-list__sub">{{ probeText(server) }}</span>
               </div>
 

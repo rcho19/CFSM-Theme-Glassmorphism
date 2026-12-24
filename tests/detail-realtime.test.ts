@@ -52,7 +52,6 @@ function options(
     refreshRest: async () => undefined,
     onSamples: vi.fn(),
     onState: vi.fn(),
-    onFallbackChange: vi.fn(),
     onTimeoutChange: vi.fn(),
     onPausedChange: vi.fn(),
     createSocket: factory.createSocket,
@@ -143,27 +142,22 @@ describe('detail realtime coordination', () => {
     vi.useFakeTimers()
     const factory = connectionFactory()
     const refreshRest = vi.fn(async () => undefined)
-    const onFallbackChange = vi.fn()
     const onTimeoutChange = vi.fn()
     const onPausedChange = vi.fn()
     const controller = createDetailRealtime(options(factory, {
       refreshRest,
-      onFallbackChange,
       onTimeoutChange,
       onPausedChange,
-      fallbackIntervalMs: 30_000,
     }))
 
     controller.start()
     factory.options[0]?.onState('unavailable')
     factory.options[0]?.onState('backoff')
-    expect(onFallbackChange).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(30_000)
     expect(refreshRest).not.toHaveBeenCalled()
 
     factory.options[0]?.onTimeout()
     expect(onTimeoutChange).toHaveBeenLastCalledWith(true)
-    expect(onFallbackChange).not.toHaveBeenCalled()
     controller.continueAfterTimeout()
     expect(factory.connections).toHaveLength(2)
     expect(onTimeoutChange).toHaveBeenLastCalledWith(false)
@@ -173,4 +167,19 @@ describe('detail realtime coordination', () => {
     expect(onPausedChange).toHaveBeenLastCalledWith(true)
     controller.dispose()
   })
+})
+
+it('1008 后切后台再返回不自动重连', async () => {
+  const visibility = new FakeVisibility()
+  const factory = connectionFactory()
+  const controller = createDetailRealtime(options(factory, { documentRef: visibility }))
+  controller.start()
+  factory.options[0]!.onState('denied')
+  visibility.hidden = true
+  visibility.emit()
+  visibility.hidden = false
+  visibility.emit()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(factory.connections).toHaveLength(1)
+  controller.dispose()
 })

@@ -1,6 +1,8 @@
 # 主题设置审计
 
-> 1.3.0-dev.1：原 48 项加 `threeNetEnabled`（默认 false）、`threeNetSparkline`（默认 true）、`threeNetBindings`（默认 `{}` 字符串）、`hideThemeSettingsWhenLoggedOut`（默认 false），共 52 项。绑定键为 JSON 编码的 `[origin, serverId|null]`，最多三条。旧 `dataUpdateInterval` 仅为回滚保留，禁用编辑和轮询；旧记录中的轮询描述不适用于本分支。
+> 1.3.0-dev.1：原 48 项加 `threeNetEnabled`（默认 false）、`threeNetSparkline`（默认 true）、`threeNetBindings`（默认 `{}` 字符串）、`hideThemeSettingsWhenLoggedOut`（默认 false），共 52 项。绑定键为 JSON 编码的 `[origin, serverId|null]`，最多三条。
+
+> v1.3.3 已移除 `dataUpdateInterval`。旧值加载时忽略，保存完整快照时剔除，其他未知后端字段保留。首页和详情均不使用定时 REST 轮询。
 
 ## 主题设置入口的访客策略
 
@@ -44,8 +46,7 @@
 页面按这张表渲染，`tests/theme-settings-form.test.ts` 锁定"48 项每项有且只有一个控件"。
 页面顶栏改用与首页、详情页同一个 `AppHeader`（设置页没有节点数据，状态条关闭而不是显示 0/0）。
 
-四处此前"有配置无行为"的项已接线：`dataUpdateInterval` 驱动首页与详情页的 REST 回退
-轮询间隔（下限 5 秒）；`diskPredictionEnabled` / `diskPredictionThresholdDays` 落地为详情页
+`diskPredictionEnabled` / `diskPredictionThresholdDays` 落地为详情页
 负载图磁盘卡的耗尽预测与预警色；`nodeDetailSectionTabsEnabled` 补上设置页开关。
 
 `rpcTransportMode` 与 `visitorInfoEnabled` 经复核确属 CFSM 不提供（后端源码与
@@ -66,7 +67,6 @@
 | # | key | 类型 / 原默认值 | CFSM 处理 | 状态 |
 |---:|---|---|---|---|
 | 1 | `themeMode` | select / `beijing` | 保留 beijing 定时明暗；同时映射 config 的 auto/light/dark 偏好 | 🟢 等价 |
-| 2 | `dataUpdateInterval` | number / `5` | 第 12 轮接入首页与详情页的 REST 回退轮询间隔（取值 5–60 秒，下限来自回退轮询自身的开销，与服务端推送节奏无关）；服务端 WS 批次由 CFSM 决定，主题改不了 | 🟡 降级 |
 | 3 | `rpcTransportMode` | select / `http` | CFSM 无 Komari HTTP/WebSocket RPC 二选一；固定使用官方 REST + WS | 🔴 不支持 |
 | 4 | `defaultViewMode` | select / `card` | 保留 card/list | ✅ 一致 |
 | 5 | `nodeCardSize` | select / `compact` | 保留 mini/compact/comfortable/large | ✅ 一致 |

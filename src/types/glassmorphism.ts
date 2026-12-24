@@ -71,6 +71,8 @@ export interface GlassServer {
   swap: GlassResourceMetric
   disk: GlassResourceMetric
   network: {
+    staleInSpeed?: boolean
+    staleOutSpeed?: boolean
     inSpeed: number | null
     outSpeed: number | null
     received: number | null

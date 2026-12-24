@@ -2,22 +2,14 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { normalizeServer } from '@/services/cfsm/adapters'
 import { apiSource } from '@/services/cfsm/config'
-import { dashboardSampleSettleDelayMs, useRealtimeStore } from '@/stores/realtime'
+import { useRealtimeStore } from '@/stores/realtime'
 import { useServersStore } from '@/stores/servers'
 import type { ServerCollection } from '@/types/cfsm'
 
-/*
- * 「数据更新间隔」只在 WebSocket 不可用时才被读到，设置页需要如实说明此刻算哪种。
- *
- * 但设置页自己不建实时连接，而离开首页时 `stop()` 会把连接状态清空，于是设置页
- * 什么都读不到。store 因此保留一份「最近一次观察」的快照：它不参与连接逻辑，
- * `stop()` 之后必须还在，否则设置页只能在「未知」和「谎称正常」之间二选一。
- */
-
 const BASE = 'https://status.example'
 
-function collection(): ServerCollection {
-  const source = apiSource(BASE)
+function collection(base = BASE): ServerCollection {
+  const source = apiSource(base)
   return {
     source,
     servers: [normalizeServer({
@@ -42,57 +34,51 @@ function stubSocket(): void {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
-describe('dashboard sample settle delay', () => {
-  it('uses half the fastest Agent interval without crossing the next report wave', () => {
-    expect(dashboardSampleSettleDelayMs([
-      { websocketReportInterval: 5 },
-      { websocketReportInterval: 2 },
-      { websocketReportInterval: null },
-    ])).toBe(1_000)
-    expect(dashboardSampleSettleDelayMs([{ websocketReportInterval: 1 }])).toBe(500)
-    expect(dashboardSampleSettleDelayMs([{ websocketReportInterval: 5 }])).toBe(1_000)
-    expect(dashboardSampleSettleDelayMs([{ websocketReportInterval: null }])).toBe(1_000)
-    expect(dashboardSampleSettleDelayMs([])).toBe(1_000)
-  })
-})
-
-describe('realtime status snapshot', () => {
-  it('starts with nothing observed rather than claiming a state', () => {
+describe('realtime source health', () => {
+  it('expires only silent nodes on connected sources and preserves disconnected snapshots', () => {
+    vi.useFakeTimers()
+    stubSocket()
     setActivePinia(createPinia())
+    const servers = useServersStore()
+    const other = 'https://other.example'
+    servers.collections = [collection(), collection(other)]
     const realtime = useRealtimeStore()
-    expect(realtime.lastObservedStatus).toBeNull()
-    expect(realtime.lastObservedAt).toBeNull()
+    realtime.start(async () => {})
+    vi.advanceTimersByTime(29_999)
+    realtime.sourceStates[BASE] = 'backoff'
+    realtime.sourceStates[other] = 'open'
+    vi.advanceTimersByTime(1)
+    expect(servers.servers.map((node) => node.online)).toEqual([true, false])
+    realtime.stop()
+    expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('keeps the last observed status after leaving the page', () => {
+  it('keeps partial failures visible and removes closed sources', () => {
     stubSocket()
     setActivePinia(createPinia())
     const servers = useServersStore()
     servers.collections = [collection()]
-
     const realtime = useRealtimeStore()
-    realtime.start(async () => {})
-
-    // 建连即产生一次状态回调，状态不再是 idle。
-    expect(realtime.status).not.toBe('idle')
-    const observed = realtime.lastObservedStatus
-    expect(observed).not.toBeNull()
-    expect(realtime.lastObservedAt).toBeTypeOf('number')
-
-    realtime.stop()
-
-    // 实时状态归零，快照留存——设置页读的正是这一份。
     expect(realtime.status).toBe('idle')
-    expect(realtime.lastObservedStatus).toBe(observed)
-  })
-
-  it('never records idle as an observation', () => {
-    setActivePinia(createPinia())
-    const realtime = useRealtimeStore()
+    realtime.start(async () => {})
+    expect(realtime.status).toBe('connecting')
+    realtime.sourceStates[BASE] = 'open'
+    const other = 'https://other.example'
+    realtime.sourceStates[other] = 'backoff'
+    expect(realtime.status).toBe('reconnecting')
+    realtime.sourceStates[other] = 'unavailable'
+    expect(realtime.status).toBe('unavailable')
+    realtime.sourceStates[other] = 'open'
+    expect(realtime.status).toBe('live')
+    servers.collections = []
+    realtime.sync()
+    expect(realtime.sourceStates).not.toHaveProperty([BASE])
     realtime.stop()
-    expect(realtime.lastObservedStatus).toBeNull()
+    expect(realtime.status).toBe('idle')
+    expect(realtime.sourceCount).toBe(0)
   })
 })

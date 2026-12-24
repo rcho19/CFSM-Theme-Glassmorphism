@@ -74,11 +74,11 @@ describe('realtime server store', () => {
     store.applyRealtimeBatches([
       {
         base: 'https://a.example',
-        samples: [{ serverId: 'same-id', timestamp: 1, data: { cpu: 11, net_out_speed: 0 } }],
+        samples: [{ serverId: 'same-id', timestamp: 1_700_000_010, data: { cpu: 11, net_out_speed: 0 } }],
       },
       {
         base: 'https://b.example',
-        samples: [{ serverId: 'same-id', timestamp: 1, data: { cpu: 22, ping_node_1: null } }],
+        samples: [{ serverId: 'same-id', timestamp: 1_700_000_010, data: { cpu: 22, ping_node_1: null } }],
       },
     ], 1_700_000_010_000)
     stop()

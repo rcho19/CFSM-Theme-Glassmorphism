@@ -88,9 +88,9 @@ describe('/api/servers 延迟窗口契约', () => {
     const before = collection.servers[0]!
     const after = mergeRealtimeSample(before, {
       serverId: 'node-1',
-      timestamp: 9_999,
+      timestamp: 1_800_000_000_000,
       data: { cpu: 42, ping_ct: 25 },
-    })
+    }, 1_800_000_000_000)
 
     expect(after.latencyWindow).toEqual(before.latencyWindow)
     expect(after.packetLossWindow).toEqual(before.packetLossWindow)

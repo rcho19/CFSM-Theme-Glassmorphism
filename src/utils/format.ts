@@ -352,3 +352,21 @@ export function formatDetailExpireText(days: number | null): string {
     default: return `${days} 天`
   }
 }
+
+/** 只显示两个有效的时间单位，避免长时间离线撑开列表。 */
+export function elapsedText(milliseconds: number): string {
+  const seconds = Math.max(0, Math.floor(milliseconds / 1000))
+  const minutes = Math.floor(seconds / 60)
+  const hours = Math.floor(minutes / 60)
+  const days = Math.floor(hours / 24)
+  if (days) return days + '天' + (hours % 24 ? hours % 24 + '小时' : '')
+  if (hours) return hours + '小时' + (minutes % 60 ? minutes % 60 + '分' : '')
+  if (minutes) return minutes + '分钟'
+  return seconds + '秒'
+}
+
+export function offlineLabel(value: number | null, now: number): string {
+  const at = normalizeTimestampMilliseconds(value)
+  if (at === null || at <= 0 || at > now) return '离线'
+  return '离线 ' + (now - at < 60_000 ? '不足1分钟' : elapsedText(now - at))
+}

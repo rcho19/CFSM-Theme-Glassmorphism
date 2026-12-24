@@ -1,3 +1,4 @@
+import { combinedRate, liveRate } from './realtime-metrics'
 import type { IconName } from '@/constants/icons'
 import {
   convertAmount,
@@ -563,12 +564,6 @@ function topNode(servers: readonly GlassServer[], metric: (server: GlassServer) 
   return best
 }
 
-/** Komari `getRealtimeTotalSpeed`：上下行合计；只缺一向时按另一向计（上游 `|| 0`），两向都缺时不参与。 */
-function totalSpeed(server: GlassServer): number | null {
-  const { inSpeed, outSpeed } = server.network
-  return inSpeed === null && outSpeed === null ? null : (inSpeed ?? 0) + (outSpeed ?? 0)
-}
-
 /** Komari `getConnectionCount`：TCP + UDP；两项都缺时不参与。 */
 function nodeConnections(server: GlassServer): number | null {
   return server.tcpConnections === null && server.udpConnections === null
@@ -681,17 +676,21 @@ export function buildGeneralCards(
   const trafficUp = sum(trafficReady.map((server) => server.network.transmitted))
   const trafficDown = sum(trafficReady.map((server) => server.network.received))
   const totalTraffic = trafficUp !== null && trafficDown !== null ? trafficUp + trafficDown : null
-  const upload = sum(online.map((server) => server.network.outSpeed))
-  const download = sum(online.map((server) => server.network.inSpeed))
+  // 卡片仍展示快照。总速率和峰值逐方向排除中断前的旧值，0 是有效样本。
+  const upload = sum(online.map(server => liveRate(server, 'out')))
+  const download = sum(online.map(server => liveRate(server, 'in')))
+  const partialUp = online.some(server => server.network.staleOutSpeed && server.network.outSpeed !== null)
+  const partialDown = online.some(server => server.network.staleInSpeed && server.network.inSpeed !== null)
+  const rateHint = '未计入连接中断或尚未收到新速率的节点'
   const avgCpu = average(online.map((server) => server.cpu))
   // 与上游一样按节点平均：多卡节点先取自身平均，不按卡数加权。
   const gpuNodes = servers.filter((server) => server.gpus.length > 0)
   const onlineGpuNodes = gpuNodes.filter((server) => server.online)
   const avgGpu = average(onlineGpuNodes.map(gpuUtilization))
   // 峰值节点与上游 `onlineStats` 一样只在在线节点里取。
-  const trafficTop = topNode(online, totalSpeed)
-  const uploadTop = topNode(online, (server) => server.network.outSpeed)
-  const downloadTop = topNode(online, (server) => server.network.inSpeed)
+  const trafficTop = topNode(online, server => combinedRate(server))
+  const uploadTop = topNode(online, server => liveRate(server, 'out'))
+  const downloadTop = topNode(online, server => liveRate(server, 'in'))
   const connectionTop = topNode(online, nodeConnections)
   const gpuTop = topNode(onlineGpuNodes, gpuUtilization)
   // 流量配额：上游只合计设了上限的节点。站点关闭流量展示的节点不透露；已用量缺失的不当作 0，单独说明。
@@ -759,7 +758,7 @@ export function buildGeneralCards(
       label,
       value: split.value,
       unit: split.unit,
-      hint: `${top.server.name}\n↑ ${formatDisplaySpeed(top.server.network.outSpeed)}\n↓ ${formatDisplaySpeed(top.server.network.inSpeed)}`,
+      hint: `${top.server.name}\n↑ ${formatDisplaySpeed(liveRate(top.server, 'out'))}\n↓ ${formatDisplaySpeed(liveRate(top.server, 'in'))}`,
     }
   }
   /** 上游 `trafficQuota`：已用合计 ÷ 上限合计；没有任何节点设上限时显示 `-` 与「无限流量」。 */
@@ -783,8 +782,8 @@ export function buildGeneralCards(
     memory: usageCard('memory', 'icon-park-outline:memory', '内存用量', memory),
     disk: usageCard('disk', 'tabler:server-2', '硬盘用量', disk),
     totalTraffic: totalTraffic === null ? null : { key: 'totalTraffic', icon: 'tabler:download', label: '累计流量', value: totalTrafficSplit.value, unit: totalTrafficSplit.unit, hint: `↑ ${formatDisplayBytes(trafficUp)}\n↓ ${formatDisplayBytes(trafficDown)}${missingTrafficCount > 0 ? `\n部分 · ${missingTrafficCount} 台缺少流量数据，未计入` : ''}` },
-    uploadSpeed: upload === null ? null : { key: 'uploadSpeed', icon: 'tabler:chevrons-up', label: '实时上行', value: uploadSplit.value, unit: uploadSplit.unit, hint: '' },
-    downloadSpeed: download === null ? null : { key: 'downloadSpeed', icon: 'tabler:chevrons-down', label: '实时下行', value: downloadSplit.value, unit: downloadSplit.unit, hint: '' },
+    uploadSpeed: upload === null && !partialUp ? null : { key: 'uploadSpeed', icon: 'tabler:chevrons-up', label: partialUp ? (upload === null ? '上行待更新' : '部分上行') : '实时上行', value: uploadSplit.value, unit: uploadSplit.unit, hint: partialUp ? rateHint : '' },
+    downloadSpeed: download === null && !partialDown ? null : { key: 'downloadSpeed', icon: 'tabler:chevrons-down', label: partialDown ? (download === null ? '下行待更新' : '部分下行') : '实时下行', value: downloadSplit.value, unit: downloadSplit.unit, hint: partialDown ? rateHint : '' },
     onlineNodes: { key: 'onlineNodes', icon: 'tabler:activity-heartbeat', label: '在线节点', value: formatCount(online.length), unit: `/ ${formatCount(servers.length)}`, hint: '' },
     offlineNodes: { key: 'offlineNodes', icon: 'tabler:plug-connected-x', label: '离线节点', value: formatCount(offlineNodes.length), unit: `/ ${formatCount(servers.length)}`, hint: formatNodeNames(offlineNodes) },
     avgCpu: avgCpu === null ? null : { key: 'avgCpu', icon: 'tabler:cpu', label: '平均 CPU', value: avgCpu.toFixed(1), unit: '%', hint: '' },

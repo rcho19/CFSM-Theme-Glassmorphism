@@ -1,25 +1,20 @@
+import { applyLifecycle, isDisconnected, type Lifecycle } from '@/domain/realtime-state'
 import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   CfsmRealtimeBatch,
   CfsmRealtimeSample,
   CfsmServer,
+  CfsmSocketState,
   ServerCollection,
   ServerSourceFailure,
   ServerSystemConfig,
 } from '@/types/cfsm'
-import { fetchAllServerSources, getApiBases, mergeRealtimeSample } from '@/services/cfsm'
+import { fetchAllServerSources, getApiBases, mergeRealtimeSample, RefreshTransaction } from '@/services/cfsm'
 import type { LoadState } from './app'
-
-const FIVE_MINUTES_MS = 5 * 60 * 1000
 
 function serverKey(base: string, id: string): string {
   return base + '::' + id
-}
-
-function timestampMilliseconds(value: number | null): number | null {
-  if (value === null || !Number.isFinite(value) || value <= 0) return null
-  return value < 1_000_000_000_000 ? value * 1000 : value
 }
 
 export const useServersStore = defineStore('servers', () => {
@@ -31,7 +26,8 @@ export const useServersStore = defineStore('servers', () => {
   const lastRealtimeAt = ref<number | null>(null)
   let loadInFlight: Promise<void> | null = null
   let loadRevision = 0
-  let pendingRealtimeSamples: Array<{ key: string, sample: CfsmRealtimeSample, receivedAt: number }> | null = null
+  const sourceStates = ref<Record<string, CfsmSocketState>>({})
+  let pending: Map<string, RefreshTransaction> | undefined
 
   const servers = computed<CfsmServer[]>(() => collections.value.flatMap((item) => item.servers))
   const bySourceAndId = computed(() => new Map(
@@ -56,10 +52,10 @@ export const useServersStore = defineStore('servers', () => {
   }
 
   async function performLoad(bases: string[], expectedRevision: number): Promise<void> {
-    // 只重放请求期间实际应用的推送字段；静态字段仍取最新 REST 快照。
-    // 字段归属以 mergeRealtimeSample 为唯一准则，不在 store 维护第二份清单。
-    const replay: Array<{ key: string, sample: CfsmRealtimeSample, receivedAt: number }> = []
-    pendingRealtimeSamples = replay
+    const replay = new Map(servers.value.map(node => [
+      serverKey(node.source.base, node.id), new RefreshTransaction(node),
+    ]))
+    pending = replay
     state.value = 'loading'
     error.value = null
     sourceFailures.value = []
@@ -69,21 +65,16 @@ export const useServersStore = defineStore('servers', () => {
       const previousByBase = new Map(
         collections.value.map((collection) => [collection.source.base, collection]),
       )
-      const replayByKey = new Map<string, typeof replay>()
-      for (const entry of replay) {
-        const samples = replayByKey.get(entry.key)
-        if (samples) samples.push(entry)
-        else replayByKey.set(entry.key, [entry])
-      }
+      const now = Date.now()
       const refreshedByBase = new Map(
         result.collections.map((collection) => [collection.source.base, {
           ...collection,
           servers: collection.servers.map((refreshed) => {
             const key = serverKey(collection.source.base, refreshed.id)
-            return (replayByKey.get(key) ?? []).reduce(
-              (current, entry) => mergeRealtimeSample(current, entry.sample, entry.receivedAt),
-              refreshed,
-            )
+            const node = replay.get(key)?.finish(refreshed, now) ?? refreshed
+            const link = sourceStates.value[collection.source.base]
+            return link && (isDisconnected(link) || link === 'paused' || link === 'reconnecting')
+              ? applyLifecycle(node, { type: 'disconnect' }) : node
           }),
         }]),
       )
@@ -111,7 +102,7 @@ export const useServersStore = defineStore('servers', () => {
       state.value = collections.value.length > 0 ? 'partial' : 'error'
       error.value = reason instanceof Error ? reason.message : 'Unknown CFSM server error'
     } finally {
-      if (pendingRealtimeSamples === replay) pendingRealtimeSamples = null
+      if (pending === replay) pending = undefined
     }
   }
 
@@ -153,8 +144,11 @@ export const useServersStore = defineStore('servers', () => {
       for (const sample of samples) {
         const current = updated.get(sample.serverId)
         if (!current) continue
-        pendingRealtimeSamples?.push({ key: serverKey(collection.source.base, sample.serverId), sample, receivedAt })
-        updated.set(sample.serverId, mergeRealtimeSample(current, sample, receivedAt))
+        const at = sample.receivedAt ?? receivedAt
+        const next = mergeRealtimeSample(current, sample, at)
+        if (next === current) continue
+        pending?.get(serverKey(collection.source.base, sample.serverId))?.record({ type: 'sample', sample, receivedAt: at })
+        updated.set(sample.serverId, next)
         collectionChanged = true
       }
       if (!collectionChanged) return collection
@@ -177,27 +171,39 @@ export const useServersStore = defineStore('servers', () => {
     applyRealtimeBatches([{ base, samples }], receivedAt)
   }
 
-  function expireStaleServers(now = Date.now()): void {
+  function lifecycle(event: Lifecycle, includes: (node: CfsmServer) => boolean): void {
     let changed = false
-    const nextCollections = collections.value.map((collection) => ({
+    const next = collections.value.map(collection => ({
       ...collection,
-      servers: collection.servers.map((server) => {
-        if (!server.online) return server
-        const updatedAt = timestampMilliseconds(server.lastUpdated ?? server.timestamp)
-        if (updatedAt === null || (updatedAt <= now + FIVE_MINUTES_MS && now - updatedAt <= FIVE_MINUTES_MS)) {
-          return server
-        }
-        changed = true
-        return { ...server, online: false }
+      servers: collection.servers.map(node => {
+        if (!includes(node)) return node
+        pending?.get(serverKey(node.source.base, node.id))?.record(event)
+        const result = applyLifecycle(node, event)
+        if (result !== node) changed = true
+        return result
       }),
     }))
-    if (changed) collections.value = nextCollections
+    if (changed) collections.value = next
+  }
+
+  function setSourceState(base: string, state: CfsmSocketState): void {
+    if (state === 'closed') {
+      if (sourceStates.value[base] !== 'timed-out') delete sourceStates.value[base]
+      return
+    }
+    sourceStates.value[base] = state
+    if (isDisconnected(state)) lifecycle({ type: 'disconnect' }, node => node.source.base === base)
+  }
+
+  function expireStaleServers(now = Date.now(), includes: (node: CfsmServer) => boolean = () => true): void {
+    lifecycle({ type: 'check', at: now }, includes)
   }
 
   function clear(): void {
     loadRevision += 1
     loadInFlight = null
-    pendingRealtimeSamples = null
+    pending = undefined
+    sourceStates.value = {}
     collections.value = []
     state.value = 'idle'
     error.value = null
@@ -208,6 +214,8 @@ export const useServersStore = defineStore('servers', () => {
 
   return {
     collections,
+    sourceStates,
+    setSourceState,
     servers,
     state,
     error,

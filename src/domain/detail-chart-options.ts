@@ -141,8 +141,8 @@ function speed(value: Value | undefined): string {
   return typeof value === 'number' && Number.isFinite(value) ? `${formatChartBytes(value)}/s` : '-'
 }
 
-function hasValue(data: readonly Value[]): boolean {
-  return data.some((value) => value !== null)
+function hasValue(data: readonly (Value | [number, Value])[]): boolean {
+  return data.some(value => (Array.isArray(value) ? value[1] : value) !== null)
 }
 
 /** 最后一个真实采样（跳过缺口标记），对应上游卡片头部取的 `latestStatus`。 */
@@ -205,12 +205,18 @@ interface TooltipContext {
   theme: ChartThemeColors
 }
 
+function categoryItem<T extends PingTooltipItem>(item: T): T {
+  return Array.isArray(item.value)
+    ? { ...item, dataIndex: item.value[0], value: item.value[1] }
+    : item
+}
+
 function axisTooltip(
   context: TooltipContext,
   render: (items: AxisTooltipItem[], point: HistoryPoint) => string,
 ) {
   return (params: unknown): string => {
-    const items = (Array.isArray(params) ? params : [params]) as AxisTooltipItem[]
+    const items = ((Array.isArray(params) ? params : [params]) as AxisTooltipItem[]).map(categoryItem)
     const first = items[0]
     const row = first ? context.rows[first.dataIndex] : undefined
     if (!row) return ''
@@ -293,11 +299,24 @@ function areaGradient([strong, faint]: readonly [string, string]) {
   }
 }
 
-function line(spec: LineSpec) {
+/** 每条线只消费本方向的真实采样。明确清空和断线占位仍传 null。 */
+function sampledIndices(rows: readonly ChartRow[], field: string): number[] {
+  const indices: number[] = []
+  rows.forEach(({ point }, index) => {
+    if (!point?.sampleFields || point.sampleFields.includes(field)) indices.push(index)
+  })
+  return indices
+}
+
+function line(rows: readonly ChartRow[], field: string, spec: LineSpec) {
+  const indices = sampledIndices(rows, field)
+  const values = indices.map(index => spec.data[index] ?? null)
+  const data = indices.length === rows.length ? spec.data
+    : indices.map((index, i): [number, Value] => [index, values[i] ?? null])
   return {
     name: spec.name,
     type: 'line' as const,
-    data: spec.data,
+    data,
     // CFSM 的稀疏样本可能被真实断点完全隔开；隐藏所有点会让有数据的图看起来为空。
     // 只显示孤立点，连续段仍保持上游的无线点折线，不跨缺口插值。
     showSymbol: true,
@@ -305,9 +324,9 @@ function line(spec: LineSpec) {
     symbol: 'circle',
     symbolSize: (_value: unknown, params: { dataIndex: number }): number => {
       const index = params.dataIndex
-      return spec.data[index] !== null && spec.data[index] !== undefined
-        && (spec.data[index - 1] ?? null) === null
-        && (spec.data[index + 1] ?? null) === null ? 4 : 0
+      return values[index] !== null && values[index] !== undefined
+        && (values[index - 1] ?? null) === null
+        && (values[index + 1] ?? null) === null ? 4 : 0
     },
     connectNulls: false,
     ...(spec.yAxisIndex === undefined ? {} : { yAxisIndex: spec.yAxisIndex }),
@@ -448,14 +467,14 @@ export function cpuChartOption(context: LoadChartContext) {
       },
     ],
     series: [
-      line({
+      line(rows, 'cpu', {
         name: 'CPU',
         data: rows.map((row) => pick(row, (point) => point.cpu)),
         color: load.primary,
         area: [load.primaryAreaStrong, load.primaryAreaFaint],
         yAxisIndex: 0,
       }),
-      line({
+      line(rows, 'load_avg', {
         name: '负载',
         data: rows.map((row) => pick(row, (point) => point.load1)),
         color: load.secondary,
@@ -471,13 +490,13 @@ export function memoryChartOption(context: LoadChartContext) {
   // 没有交换分区（总量为 0 或从未上报）时不画 Swap 两条线，不把「没有」画成 0。
   const withSwap = swapTotal.some((value) => value !== null && value > 0)
   const series = [
-    line({
+    line(rows, 'ram_used', {
       name: 'RAM',
       data: rows.map((row) => fromMebibytes(pick(row, (point) => point.memoryUsed))),
       color: load.primary,
       area: [load.primaryAreaStrong, load.primaryAreaFaint],
     }),
-    line({
+    line(rows, 'ram_total', {
       name: 'RAM 总量',
       data: rows.map((row) => fromMebibytes(pick(row, (point) => point.memoryTotal))),
       color: load.quinary,
@@ -486,12 +505,12 @@ export function memoryChartOption(context: LoadChartContext) {
     }),
     ...(withSwap
       ? [
-          line({
+          line(rows, 'swap_used', {
             name: 'Swap',
             data: rows.map((row) => fromMebibytes(pick(row, (point) => point.swapUsed))),
             color: load.secondary,
           }),
-          line({ name: 'Swap 总量', data: swapTotal, color: load.quaternary, width: 1.2, dashed: true }),
+          line(rows, 'swap_total', { name: 'Swap 总量', data: swapTotal, color: load.quaternary, width: 1.2, dashed: true }),
         ]
       : []),
   ]
@@ -545,13 +564,13 @@ export function diskChartOption(context: LoadChartContext) {
       axisLabel: { ...y.axisLabel, formatter: (value: number) => formatChartBytes(value) },
     },
     series: [
-      line({
+      line(rows, 'disk_used', {
         name: '磁盘已用',
         data: rows.map((row) => fromMebibytes(pick(row, (point) => point.diskUsed))),
         color: load.tertiary,
         area: [load.tertiaryAreaStrong, load.tertiaryAreaFaint],
       }),
-      line({
+      line(rows, 'disk_total', {
         name: '磁盘总量',
         data: rows.map((row) => fromMebibytes(pick(row, (point) => point.diskTotal))),
         color: load.quinary,
@@ -583,8 +602,8 @@ export function networkChartOption(context: LoadChartContext) {
       axisLabel: { ...y.axisLabel, formatter: (value: number) => speed(value) },
     },
     series: [
-      line({ name: '下载', data: rows.map((row) => pick(row, (point) => point.networkInSpeed)), color: load.quinary }),
-      line({ name: '上传', data: rows.map((row) => pick(row, (point) => point.networkOutSpeed)), color: load.quaternary }),
+      line(rows, 'net_in_speed', { name: '下载', data: rows.map((row) => pick(row, (point) => point.networkInSpeed)), color: load.quinary }),
+      line(rows, 'net_out_speed', { name: '上传', data: rows.map((row) => pick(row, (point) => point.networkOutSpeed)), color: load.quaternary }),
     ],
   }
 }
@@ -592,7 +611,7 @@ export function networkChartOption(context: LoadChartContext) {
 export function gpuChartOption(context: LoadChartContext) {
   const { load, theme, rows } = context
   const deviceSeries = gpuDevices(rows)
-    .map((device, index) => line({
+    .map((device, index) => line(rows, 'gpu_info', {
       name: device.name,
       data: rows.map((row) => finite(row.point?.gpus.find((gpu) => gpu.id === device.id)?.utilization)),
       color: context.series[index % context.series.length] ?? load.senary,
@@ -605,7 +624,7 @@ export function gpuChartOption(context: LoadChartContext) {
    * 这条序列与它的图例一并不出现，而不是画一条不存在的线。
    */
   const series = [
-    line({ name: 'GPU 使用率', data: rows.map((row) => (row.point ? gpuAverage(row.point) : null)), color: load.senary }),
+    line(rows, 'gpu_info', { name: 'GPU 使用率', data: rows.map((row) => (row.point ? gpuAverage(row.point) : null)), color: load.senary }),
     ...deviceSeries,
   ]
   const y = valueAxis(theme)
@@ -640,8 +659,8 @@ export function gpuChartOption(context: LoadChartContext) {
 export function connectionsChartOption(context: LoadChartContext) {
   const { load, theme, rows } = context
   const series = [
-    line({ name: 'TCP', data: rows.map((row) => pick(row, (point) => point.tcpConnections)), color: load.primary }),
-    line({ name: 'UDP', data: rows.map((row) => pick(row, (point) => point.udpConnections)), color: load.tertiary }),
+    line(rows, 'tcp_conn', { name: 'TCP', data: rows.map((row) => pick(row, (point) => point.tcpConnections)), color: load.primary }),
+    line(rows, 'udp_conn', { name: 'UDP', data: rows.map((row) => pick(row, (point) => point.udpConnections)), color: load.tertiary }),
   ].filter((item) => hasValue(item.data))
   const y = valueAxis(theme)
   return {
@@ -688,7 +707,7 @@ export function processChartOption(context: LoadChartContext) {
       axisLabel: { ...y.axisLabel, formatter: (value: number) => Math.round(value).toString() },
     },
     series: [
-      line({
+      line(rows, 'processes', {
         name: '进程数',
         data: rows.map((row) => pick(row, (point) => point.processes)),
         color: load.quaternary,
@@ -732,8 +751,8 @@ export function diskIoChartOption(context: LoadChartContext) {
       axisLabel: { ...y.axisLabel, formatter: (value: number) => formatChartBytes(value) },
     },
     series: [
-      line({ name: '读取', data: rows.map((row) => finite(row.point?.diskIo?.readBps)), color: load.tertiary }),
-      line({ name: '写入', data: rows.map((row) => finite(row.point?.diskIo?.writeBps)), color: load.quaternary }),
+      line(rows, 'disk', { name: '读取', data: rows.map((row) => finite(row.point?.diskIo?.readBps)), color: load.tertiary }),
+      line(rows, 'disk', { name: '写入', data: rows.map((row) => finite(row.point?.diskIo?.writeBps)), color: load.quaternary }),
     ],
   }
 }
@@ -862,8 +881,8 @@ function seriesHasData(series: MetricSeriesData): boolean {
 export function trafficSeries(context: LoadChartContext): MetricSeriesData[] {
   const { load, rows } = context
   return [
-    { name: '累计下载', color: load.quinary, kind: 'bytes' as const, data: rows.map((row): [number, Value] => [row.timestamp, pick(row, (point) => point.networkReceived)]) },
-    { name: '累计上传', color: load.quaternary, kind: 'bytes' as const, data: rows.map((row): [number, Value] => [row.timestamp, pick(row, (point) => point.networkTransmitted)]) },
+    { name: '累计下载', color: load.quinary, kind: 'bytes' as const, data: sampledIndices(rows, 'net_rx').map((i): [number, Value] => [rows[i]!.timestamp, pick(rows[i]!, (point) => point.networkReceived)]) },
+    { name: '累计上传', color: load.quaternary, kind: 'bytes' as const, data: sampledIndices(rows, 'net_tx').map((i): [number, Value] => [rows[i]!.timestamp, pick(rows[i]!, (point) => point.networkTransmitted)]) },
   ].filter(seriesHasData)
 }
 
@@ -893,7 +912,8 @@ export function probeSeries(
       color: palette[index % palette.length] ?? '#FF6B6B',
       kind: metric === 'packetLoss' ? 'percent' : 'milliseconds',
       dashed: accessible && index % 2 === 1,
-      data: rows.map((row): [number, Value] => [row.timestamp, probeNumber(row.point?.[metric][entry.target])]),
+      data: sampledIndices(rows, (metric === 'latency' ? 'ping_' : 'loss_') + entry.target)
+        .map((i): [number, Value] => [rows[i]!.timestamp, probeNumber(rows[i]!.point?.[metric][entry.target])]),
     }))
     .filter(seriesHasData)
 }
@@ -976,12 +996,12 @@ export function pingChartOption(context: PingChartContext) {
       ? ACCESSIBLE_LINE_TYPES[index % ACCESSIBLE_LINE_TYPES.length] ?? 'solid'
       : 'solid'
     const mask = hideSpikes ? context.spikeMasks?.get(task.target) : undefined
+    const indices = sampledIndices(rows, 'ping_' + task.target)
+    const values = indices.map(i => mask?.[i] ? null : probeNumber(rows[i]?.point?.latency[task.target]))
     return {
       name: task.label,
       type: 'line' as const,
-      data: rows.map((row, rowIndex) => (
-        mask?.[rowIndex] === true ? null : probeNumber(row.point?.latency[task.target])
-      )),
+      data: indices.length === rows.length ? values : indices.map((i, k): [number, Value] => [i, values[k] ?? null]),
       // 折线曲率固定，数值不变；上游的「平滑峰值」会用 EWMA 改写数值，本主题不做。
       smooth: 0.1,
       showSymbol: false,
@@ -990,7 +1010,7 @@ export function pingChartOption(context: PingChartContext) {
       itemStyle: { color: task.color },
     }
   })
-  const axisScale = resolveValueAxisScale(series.flatMap((item) => item.data))
+  const axisScale = resolveValueAxisScale(series.flatMap(item => item.data.map(value => Array.isArray(value) ? value[1] : value)))
 
   return {
     animation: false,
@@ -998,7 +1018,7 @@ export function pingChartOption(context: PingChartContext) {
     tooltip: {
       ...baseTooltip(theme),
       formatter: (params: unknown): string => {
-        const items = (Array.isArray(params) ? params : [params]) as PingTooltipItem[]
+        const items = ((Array.isArray(params) ? params : [params]) as PingTooltipItem[]).map(categoryItem)
         const rowIndex = items[0]?.dataIndex
         const row = rowIndex === undefined ? undefined : rows[rowIndex]
         if (rowIndex === undefined || !row) return ''

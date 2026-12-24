@@ -1,5 +1,11 @@
 # 架构
 
+## v1.3.3 实时状态
+
+首页的 `dashboard-realtime.ts` 独占待提交队列。首批及空闲后立即提交，持续推送按一秒合并。明确离线立即处理对应节点，故障清空对应来源，隐藏、暂停和超时清空整队。首页和详情通过 `acceptRealtimeSample` 校验样本，`applyLifecycle` 处理断线和过期。REST 与 WebSocket 共用 `canRestoreRate`，按方向核对采集时间和上下线事件时间。来源连接、节点在线依据、上下行有效性分别存储。只对已连接、实际订阅的节点执行五分钟静默检查。
+
+刷新期间 `RefreshTransaction` 只复制原始输入，完成时用调用方提供的时刻重放。主动关闭不产生故障事件。握手只恢复连接，统计、排序和峰值统一通过 `liveRate` 读取有效方向。详情的 `breakAfter` 只生成空绘图行，不写入真实历史。详见[验收记录](realtime-v1.3.3.md)。
+
 > 2026-11-18 三网入口：`ServerCard.openPing` 经首页统一链接生成器携带 `section=ping`，详情页选择延迟标签；未启用标签时，在延迟区域挂载后滚动到该区域。普通卡片链接不携带分区参数。此参数不影响 API 来源、历史范围或请求次数。
 
 > 2026-11-13 快照恢复修正：首页 KeepAlive 再激活时补一次共享列表请求，再恢复全量订阅，过时激活回调不会在详情页重开连接。详情从实时返回历史时补一次所选窗口请求，负载与延迟仍共用响应。其余历史快照不由定时器推进，不增加周期 REST；这是用户主动导航的恢复动作。详情丢包 tooltip 明示所选窗口，首页统计仍是两小时窗口。
@@ -59,8 +65,8 @@ UI (render and user intent only)
 - 在发出请求前确定 base、id 和受支持的 history hours。
 - 多源请求保留数组边界；详情和历史明确接收 owning base。
 - `websocket.ts` 只负责单一 base 的 URL、订阅帧、消息适配、连接时限、keepalive 和有界退避。
-- `dashboard-realtime.ts` 负责首页多 base 协调、visibility 生命周期、REST 补偿与用户超时决策；不会跨来源拼接订阅 ID。
-- `detail-realtime.ts` 只建立 owning base 的 `subscribe=<serverId>` 连接；页面恢复可见时先刷新单节点 REST，失败时以单个低频 REST 循环补偿。
+- `dashboard-realtime.ts` 负责首页多 base 协调、visibility 生命周期、恢复可见时的快照刷新与用户超时决策；不会跨来源拼接订阅 ID。
+- `detail-realtime.ts` 只建立 owning base 的 `subscribe=<serverId>` 连接；页面恢复可见时先刷新单节点 REST，失败时保留错误信息，不启动轮询。
 - 首页与详情的可见性恢复共享正在进行的 REST 刷新；快速隐藏/显示时只允许最新 visibility revision 在刷新结束后恢复连接，卸载后不再重连。WebSocket 订阅、心跳或 error 失败统一关闭旧连接并进入原有退避流程。
 - `errors.ts` 把 400/401/403/404/409/5xx（含 503）、网络错误与未知错误转换为稳定 issue（含 `forbidden` 与 `server-error`）；UI 只选择对应文案，不解析响应体。
 - `identifiers.ts` 提供统一的 `normalizeServerId` 白名单校验，`api.ts` 详情/历史请求与 `websocket.ts` 订阅 ID 清洗共用；非法 id 在发请求前即被拒绝（400 `invalidServerId`）。
@@ -95,10 +101,10 @@ v1.1.12 维护预览没有更改 adapter、normalized model 或 wire 契约。�
 
 - `app.ts` 管理 apiBases、站点 config、加载状态与官方管理端地址。并发消费者共享同一个配置请求；revision 阻止旧初始化覆盖保存后的回读，暂时失败时保留最后一份真实配置。
 - `servers.ts` 管理按来源分开的集合，以 `base::id` 作为稳定键，避免不同站点 UUID 冲突。
-- `servers.ts` 也按来源合并实时 partial sample，未知节点不会由 WebSocket 凭空创建；REST 暂时失败时保留该来源上一份真实快照。首页与详情共享进行中的列表请求；请求期间实际应用的 WSS 样本按收到顺序重放到新 REST 节点上，字段归属只由 `mergeRealtimeSample` 决定，因此新 REST 名称、标签等静态字段不会被整台旧对象挡住。`clear()` 会使在途响应失效。
+- `servers.ts` 也按来源合并实时 partial sample，未知节点不会由 WebSocket 凭空创建；REST 暂时失败时保留该来源上一份真实快照。首页与详情共享进行中的列表请求；请求期间实际应用的 WSS 样本按收到顺序重放到新 REST 节点上，字段合并复用 `acceptRealtimeSample`，因此新 REST 名称、标签等静态字段不会被整台旧对象挡住。`clear()` 会使在途响应失效。
 - `realtime.ts` 管理首页实时协调器的生命周期、每个来源的连接状态、五分钟离线过期、降级提示和超时后的继续/暂停动作。
 - `dashboard-preferences.ts` 只保存以 source+id 标识的收藏。旧快照中的主题、视图与离线排序由 theme settings 层一次性迁移，避免同一外观状态有两个写入者。
-- `theme-settings.ts` 管理 48 项 schema 的 defaults、原始 backend 快照、版本化 local override、未保存 draft 与实际 runtime。它集中完成规范化、即时预览、本地保存/清除、完整后端保存和 `/api/config` 回读；组件不读取 localStorage 或 wire `theme_options`。同一草稿的重复保存共享一个 Promise；在途期间提交不同草稿会明确拒绝并提示等待，新的编辑保留供重试，不会冒充首次保存成功。
+- `theme-settings.ts` 管理主题 schema 的 defaults、原始 backend 快照、版本化 local override、未保存 draft 与实际 runtime。它集中完成规范化、即时预览、本地保存/清除、完整后端保存和 `/api/config` 回读；组件不读取 localStorage 或 wire `theme_options`。同一草稿的重复保存共享一个 Promise；在途期间提交不同草稿会明确拒绝并提示等待，新的编辑保留供重试，不会冒充首次保存成功。
 - `finance.ts`（v1.1.7）管理财务偏好（显示币种、排除免费节点、手动汇率）与汇率状态：当日缓存、单个进行中的请求、失败后退回旧缓存或参考表。偏好只存浏览器本地，不进入 `theme_options`。
 - `server-detail.ts` 管理单节点 REST、所属 source config、History、single-server WebSocket、错误/空状态和页面生命周期。首页传入 owning base；刷新直达链接时可在已配置 bases 上用 `/api/server` 解析归属，但绝不拉取全量列表。配置、单节点、可见性列表与 History 并发启动；owning config 有独立 pending/ready/error 状态，慢配置不阻塞数据请求，但 UI 在配置确定前保持骨架屏，避免设置驱动的指标卡按默认值闪现。History 切换范围加载期间保留最近成功的图表，由蒙层标示更新中；请求范围与已显示范围分别记录，时间格式及丢包说明沿用实际数据范围，成功后整体替换，失败照实显示错误，切换节点仍清空旧数据。revision 与局部 AbortController 共同阻止旧请求、卸载后请求和慢 REST 覆盖新 WSS。
 - store 对异步过程提供 idle/loading/ready/partial/error，而不是让 UI 猜测；多来源之一失败时保留其他来源的真实结果与失败原因。
@@ -152,15 +158,14 @@ schema defaults
 - 一条首页连接只对应一个 apiBase；它的订阅 IDs 只来自同一 base。
 - 首页连接 URL 固定为 `/api/ws?subscribe=all`，open 后发送包含本 base 真实节点 IDs 的 all-scope subscription。
 - 收到 `batchUpdate` 后提取 sample 的 `data`、`payload` 或 `metrics`，按字段合并进已有实体。
-- 同一轮上报里的节点消息可能在约数百毫秒内分批抵达。首页按当前最快 `wss_report_interval` 的一半（限制为 250～1000ms）收齐这一轮消息，再跨 apiBase 原子提交一次；每条 sample 仍按原顺序 partial merge，不降采样、不平均，也不把 Agent 的 1～5 秒上报周期改成前端固定值。
+- 首页首批及空闲后立即上屏。连续增量按一秒节流并跨来源提交，明确离线的节点立即处理。节流不改变 Agent 上报周期。
 - 高频增量缺失字段是正常情况，不得覆盖已有值；显式存在的 probe `false`、`null`、`0` 与普通数字则必须更新对应单一字段。
 - 列表 ping/loss 窗口由 REST 补齐，详情实时字段与历史序列分别管理。
-- document 隐藏时主动关闭，可见时先 REST revalidate 再连接；unmount 时释放连接与计时器。首页由 `KeepAlive` 保留：进入详情或设置页时首页连接不关闭（详情另开 single-server 连接），返回首页时不重连、不重拉 REST，只有应用卸载时才释放。
-- 配置的连接时限到达后由用户选择继续或暂停；网络恢复采用单计时器指数退避，不会并发重连。
-- 连接不可用时以单个低频 REST 循环补偿；任何失败都继续展示最后一份真实快照及来源错误。
+- 浏览器隐藏时主动关闭，恢复可见时先补一次快照。1008 拒绝后等待手动重试。首页由 `KeepAlive` 缓存，离开时停止首页实时连接，返回时补取列表并重新启动。
+- 达到连接时限后由用户选择继续或暂停。网络故障使用有界指数退避，保留最新快照，不启动定时 REST 轮询。
 - 五分钟在线阈值在 adapter/domain 层保持一致。
 - 详情连接使用 `/api/ws?subscribe=<id>`，open 后发送 `{ type: "subscribe", scope: <id>, ids: [] }` 激活 CFSM 的 Agent 实时提示，但绝不使用 all-scope，也不订阅其他节点；只合并同 ID sample。隐藏时关闭、可见时先请求 `/api/server` 再建立新连接，连接时限仍要求用户明确选择。
-- 详情负载图的「实时」档位复用这条 single-server 连接：优先从已经加载的 History 立即取最近 10 分钟垫底，确实没有近点时才单独请求 10 分钟 History；此后把 `batchUpdate.samples[]` 按采样时间逐条 partial merge 并逐条入图，完整保留 Agent 的 `wss_report_interval` 节奏，前端不改成固定 10 秒。历史垫底先统一秒/毫秒时间戳，再按窗口裁剪并与推送去重。历史桶与 WSS 密度可以不同；实时图只在相邻真实采样超过 1 分钟时插入断点；被断点隔离的单独采样以圆点显示，连续段不显示点，不跨缺口插值。缓冲只保留最近 10 分钟且最多 600 点，切到历史档位不会清空它。
+- 详情实时图复用单节点连接和最近十分钟历史。相同时间按实际字段合并并保留断点。连接中断、明确离线和过期通过 `breakAfter` 插入空绘图行，稀疏程度不决定断线。缓冲最多保留十分钟、600 个点。
 
 ## Multi API Base
 

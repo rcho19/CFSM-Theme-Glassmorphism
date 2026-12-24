@@ -3,7 +3,7 @@ import type {
   CfsmSocketState,
   CfsmSocketSubscription,
 } from '@/types/cfsm'
-import { normalizeSocketBatch } from './adapters'
+import { confirmsRealtime, isRecord, normalizeSocketBatch } from './adapters'
 import { webSocketBase } from './config'
 import { normalizeServerId } from './identifiers'
 
@@ -12,6 +12,7 @@ const RECONNECT_BASE_DELAY_MS = 1_000
 const RECONNECT_MAX_DELAY_MS = 30_000
 const MAX_RECONNECT_ATTEMPTS = 10
 const STABLE_CONNECTION_MS = 10_000
+const RESPONSE_TIMEOUT_MS = 15_000
 const KEEPALIVE_INTERVAL_MS = 30_000
 const POLICY_VIOLATION_CLOSE_CODE = 1008
 const SOCKET_OPEN_STATE = 1
@@ -43,6 +44,7 @@ export interface CfsmSocketConnection {
 }
 
 export interface CfsmSocketOptions {
+  recovering?: boolean
   base: string
   ids: readonly string[]
   subscribe?: string
@@ -127,12 +129,14 @@ export function createCfsmSocket(options: CfsmSocketOptions): CfsmSocketConnecti
   const timeoutMs = normalizedTimeoutMinutes(options.timeoutMinutes) * 60_000
   const subscribe = normalizeSubscribe(options.subscribe)
   let ids = sanitizeSubscriptionIds(options.ids)
+  let subscribed = new Set(ids)
   let socket: CfsmSocketLike | null = null
   let state: CfsmSocketState = 'idle'
   let reconnectAttempt = 0
   let reconnectTimer: TimerHandle | null = null
   let stabilityTimer: TimerHandle | null = null
   let keepaliveTimer: TimerHandle | null = null
+  let responseTimer: TimerHandle | null = null
   let lifetimeTimer: TimerHandle | null = null
   let closed = false
 
@@ -142,7 +146,18 @@ export function createCfsmSocket(options: CfsmSocketOptions): CfsmSocketConnecti
     options.onState(next)
   }
 
+  function clearResponseDeadline(): void {
+    if (responseTimer !== null) scheduler.clearTimeout(responseTimer)
+    responseTimer = null
+  }
+
+  function expectResponse(current: CfsmSocketLike): void {
+    clearResponseDeadline()
+    responseTimer = scheduler.setTimeout(() => disconnectCurrent(current), RESPONSE_TIMEOUT_MS)
+  }
+
   function clearConnectionTimers(): void {
+    clearResponseDeadline()
     if (stabilityTimer !== null) scheduler.clearTimeout(stabilityTimer)
     if (keepaliveTimer !== null) scheduler.clearInterval(keepaliveTimer)
     if (lifetimeTimer !== null) scheduler.clearTimeout(lifetimeTimer)
@@ -209,27 +224,33 @@ export function createCfsmSocket(options: CfsmSocketOptions): CfsmSocketConnecti
 
   function connect(): void {
     if (closed || ids.length === 0) return
-    setState('connecting')
+    // 重试握手期间保留中断状态，避免提示闪烁。
+    const recovering = options.recovering || reconnectAttempt > 0
+    setState(recovering ? 'reconnecting' : 'connecting')
     let current: CfsmSocketLike
     try {
       current = socketFactory(createCfsmSocketUrl(options.base, { ...options, subscribe }))
     } catch {
-      setState('unavailable')
       scheduleReconnect()
       return
     }
     socket = current
+    expectResponse(current)
+    let responsive = false
 
     current.onopen = () => {
       if (socket !== current || closed) return
+      clearResponseDeadline()
       if (!sendSubscription(current)) return
-      setState('open')
+      if (!recovering) setState('open')
       stabilityTimer = scheduler.setTimeout(() => {
-        if (socket === current && current.readyState === SOCKET_OPEN_STATE) reconnectAttempt = 0
+        if (socket === current && responsive) reconnectAttempt = 0
         stabilityTimer = null
       }, STABLE_CONNECTION_MS)
       keepaliveTimer = scheduler.setInterval(() => {
-        if (socket !== current || current.readyState !== SOCKET_OPEN_STATE) return
+        if (socket !== current) return
+        if (current.readyState !== SOCKET_OPEN_STATE) return disconnectCurrent(current)
+        expectResponse(current)
         try {
           current.send(JSON.stringify({ type: 'ping' }))
         } catch {
@@ -260,7 +281,16 @@ export function createCfsmSocket(options: CfsmSocketOptions): CfsmSocketConnecti
       } catch {
         return
       }
-      const samples = normalizeSocketBatch(message)
+      const samples = normalizeSocketBatch(message).filter(sample => subscribed.has(sample.serverId))
+      // 节点可长时间没有样本。CFSM 自动回应 ping，业务帧也能证明链路仍在工作。
+      const pong = isRecord(message) && message.type === 'pong'
+      const now = Date.now()
+      if (pong || samples.some(sample => confirmsRealtime(sample, now))) {
+        clearResponseDeadline()
+        responsive = true
+        if (stabilityTimer === null) reconnectAttempt = 0
+      }
+      if (responsive || (isRecord(message) && message.type === 'hello')) setState('open')
       if (samples.length > 0) options.onSamples(samples)
     }
 
@@ -275,7 +305,7 @@ export function createCfsmSocket(options: CfsmSocketOptions): CfsmSocketConnecti
       clearConnectionTimers()
       if (closed) return
       if (event.code === POLICY_VIOLATION_CLOSE_CODE) {
-        setState('unavailable')
+        setState('denied')
         return
       }
       scheduleReconnect()
@@ -291,6 +321,7 @@ export function createCfsmSocket(options: CfsmSocketOptions): CfsmSocketConnecti
       const next = sanitizeSubscriptionIds(nextIds)
       if (sameIds(ids, next)) return
       ids = next
+      subscribed = new Set(ids)
       const current = socket
       if (ids.length === 0) {
         clearAllTimers()
@@ -306,7 +337,7 @@ export function createCfsmSocket(options: CfsmSocketOptions): CfsmSocketConnecti
         return
       }
       if (current?.readyState === SOCKET_OPEN_STATE) sendSubscription(current)
-      else if (current === null && reconnectTimer === null) connect()
+      else if (current === null && reconnectTimer === null && state !== 'denied' && state !== 'unavailable') connect()
     },
     close() {
       if (closed && state === 'closed') return

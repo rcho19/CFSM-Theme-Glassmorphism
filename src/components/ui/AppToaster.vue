@@ -40,4 +40,55 @@ import 'vue-sonner/style.css'
       <AppIcon name="lucide:x" :size="16" />
     </template>
   </Toaster>
+  <Toaster
+    id="realtime"
+    class="realtime-toaster"
+    position="top-center"
+    container-aria-label="实时连接通知"
+    :hotkey="['altKey', 'KeyR']"
+    :offset="68"
+    :mobile-offset="68"
+    :gap="8"
+    expand
+  />
 </template>
+
+<style>
+/* 独立于路由动画与滚动容器，给 56px 的吸顶导航留出间距。 */
+.realtime-toaster[data-sonner-toaster][data-x-position='center'] {
+  z-index: 80;
+  left: 50%;
+  right: auto;
+  width: min(304px, 100% - 32px);
+  transform: translateX(-50%);
+  pointer-events: none;
+  font-family: inherit;
+}
+
+.realtime-toaster[data-sonner-toaster] [data-sonner-toast] {
+  width: 100%;
+  pointer-events: none;
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+.realtime-toaster [data-sonner-toast][data-mounted='false'],
+.realtime-toaster [data-sonner-toast][data-removed='true'][data-swipe-out='false'] {
+  transform: translateY(calc(var(--offset) - 8px));
+  transition-duration: 180ms;
+}
+
+.realtime-toaster [data-visible='false'] {
+  visibility: hidden;
+}
+
+.realtime-toaster [data-visible='false'] button,
+.realtime-toaster [data-removed='true'] button {
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .realtime-toaster[data-sonner-toaster] [data-sonner-toast] {
+    transition: none;
+  }
+}
+</style>

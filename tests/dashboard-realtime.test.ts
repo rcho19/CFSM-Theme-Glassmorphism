@@ -56,7 +56,7 @@ describe('dashboard realtime coordination', () => {
       getSources: () => [{ base: 'https://a.example', ids: ['a-1'] }],
       getTimeoutMinutes: () => 0,
       refreshRest,
-      onSampleBatches: vi.fn(), onSourceState: vi.fn(), onFallbackChange: vi.fn(),
+      onSampleBatches: vi.fn(), onSourceState: vi.fn(),
       onTimeoutChange: vi.fn(), onPausedChange: vi.fn(),
       createSocket: factory.createSocket, documentRef: visibility,
     })
@@ -87,7 +87,6 @@ describe('dashboard realtime coordination', () => {
       refreshRest: async () => undefined,
       onSampleBatches: vi.fn(),
       onSourceState: vi.fn(),
-      onFallbackChange: vi.fn(),
       onTimeoutChange: vi.fn(),
       onPausedChange: vi.fn(),
       createSocket: factory.createSocket,
@@ -120,7 +119,6 @@ describe('dashboard realtime coordination', () => {
       refreshRest,
       onSampleBatches: vi.fn(),
       onSourceState: vi.fn(),
-      onFallbackChange: vi.fn(),
       onTimeoutChange: vi.fn(),
       onPausedChange: vi.fn(),
       createSocket: factory.createSocket,
@@ -151,7 +149,6 @@ describe('dashboard realtime coordination', () => {
       refreshRest: async () => undefined,
       onSampleBatches: vi.fn(),
       onSourceState: vi.fn(),
-      onFallbackChange: vi.fn(),
       onTimeoutChange,
       onPausedChange,
       createSocket: factory.createSocket,
@@ -180,24 +177,20 @@ describe('dashboard realtime coordination', () => {
     const refreshRest = vi.fn(async () => {
       throw unavailable
     })
-    const onFallbackChange = vi.fn()
     const controller = createDashboardRealtime({
       getSources: () => [{ base: 'https://a.example', ids: ['a-1'] }],
       getTimeoutMinutes: () => 0,
       refreshRest,
       onSampleBatches: vi.fn(),
       onSourceState: vi.fn(),
-      onFallbackChange,
       onTimeoutChange: vi.fn(),
       onPausedChange: vi.fn(),
       createSocket: factory.createSocket,
-      fallbackIntervalMs: 30_000,
     })
 
     controller.start()
     factory.options[0]?.onState('unavailable')
     factory.options[0]?.onState('backoff')
-    expect(onFallbackChange).not.toHaveBeenCalled()
 
     await vi.advanceTimersByTimeAsync(29_999)
     expect(refreshRest).not.toHaveBeenCalled()
@@ -206,47 +199,9 @@ describe('dashboard realtime coordination', () => {
     await vi.advanceTimersByTimeAsync(30_000)
     expect(refreshRest).not.toHaveBeenCalled()
     controller.dispose()
-    expect(onFallbackChange).not.toHaveBeenCalled()
   })
 
-  it('ignores legacy polling intervals and never starts REST timers', async () => {
-    vi.useFakeTimers()
-    const factory = connectionFactory()
-    const refreshRest = vi.fn(async () => undefined)
-    // 主题设置「数据更新间隔」以秒为单位；1 秒会被压到与服务端推送批次相同的 5 秒下限。
-    let seconds = 1
-    const controller = createDashboardRealtime({
-      getSources: () => [{ base: 'https://a.example', ids: ['a-1'] }],
-      getTimeoutMinutes: () => 0,
-      refreshRest,
-      onSampleBatches: vi.fn(),
-      onSourceState: vi.fn(),
-      onFallbackChange: vi.fn(),
-      onTimeoutChange: vi.fn(),
-      onPausedChange: vi.fn(),
-      createSocket: factory.createSocket,
-      fallbackIntervalMs: () => seconds * 1000,
-    })
-
-    controller.start()
-    factory.options[0]?.onState('backoff')
-    await vi.advanceTimersByTimeAsync(4_999)
-    expect(refreshRest).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(1)
-    expect(refreshRest).not.toHaveBeenCalled()
-
-    // 改设置后不必重建连接：下一次回退启动时读到新值。
-    seconds = 20
-    factory.options[0]?.onState('open')
-    factory.options[0]?.onState('backoff')
-    await vi.advanceTimersByTimeAsync(19_999)
-    expect(refreshRest).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(1)
-    expect(refreshRest).not.toHaveBeenCalled()
-    controller.dispose()
-  })
-
-  it('commits staggered per-node messages once per Agent reporting interval', async () => {
+  it('shows the first speeds immediately and batches subsequent updates once per second', async () => {
     vi.useFakeTimers()
     const factory = connectionFactory()
     const onSampleBatches = vi.fn()
@@ -256,24 +211,27 @@ describe('dashboard realtime coordination', () => {
         { base: 'https://b.example', ids: ['b-1'] },
       ],
       getTimeoutMinutes: () => 0,
-      getSampleSettleDelayMs: () => 1_000,
       refreshRest: async () => undefined,
       onSampleBatches,
       onSourceState: vi.fn(),
-      onFallbackChange: vi.fn(),
       onTimeoutChange: vi.fn(),
       onPausedChange: vi.fn(),
       createSocket: factory.createSocket,
     })
 
     controller.start()
+    const first = { serverId: 'a-1', timestamp: 0, data: { net_in_speed: 5, net_out_speed: 8 } }
+    factory.options[0]?.onSamples([first])
+    expect(onSampleBatches).toHaveBeenCalledWith([{ base: 'https://a.example', samples: [first] }])
+    onSampleBatches.mockClear()
+    await vi.advanceTimersByTimeAsync(100)
     factory.options[0]?.onSamples([{ serverId: 'a-1', timestamp: 1, data: { net_out_speed: 1 } }])
     await vi.advanceTimersByTimeAsync(350)
     factory.options[1]?.onSamples([{ serverId: 'b-1', timestamp: 1, data: { net_out_speed: 2 } }])
     await vi.advanceTimersByTimeAsync(350)
     factory.options[0]?.onSamples([{ serverId: 'a-2', timestamp: 1, data: { net_out_speed: 3 } }])
 
-    await vi.advanceTimersByTimeAsync(299)
+    await vi.advanceTimersByTimeAsync(199)
     expect(onSampleBatches).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(onSampleBatches).toHaveBeenCalledOnce()
@@ -294,6 +252,10 @@ describe('dashboard realtime coordination', () => {
     factory.options[0]?.onSamples([{ serverId: 'a-1', timestamp: 2, data: { net_out_speed: 4 } }])
     await vi.advanceTimersByTimeAsync(1_000)
     expect(onSampleBatches).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(1_200)
+    const idle = { serverId: 'a-1', timestamp: 3, data: { net_in_speed: 0, net_out_speed: 0 } }
+    factory.options[0]?.onSamples([idle])
+    expect(onSampleBatches).toHaveBeenLastCalledWith([{ base: 'https://a.example', samples: [idle] }])
     controller.dispose()
   })
 
@@ -305,11 +267,9 @@ describe('dashboard realtime coordination', () => {
     const controller = createDashboardRealtime({
       getSources: () => [{ base: 'https://a.example', ids: ['a-1'] }],
       getTimeoutMinutes: () => 0,
-      getSampleSettleDelayMs: () => 1_000,
       refreshRest: async () => undefined,
       onSampleBatches,
       onSourceState: vi.fn(),
-      onFallbackChange: vi.fn(),
       onTimeoutChange: vi.fn(),
       onPausedChange: vi.fn(),
       createSocket: factory.createSocket,
@@ -317,6 +277,9 @@ describe('dashboard realtime coordination', () => {
     })
 
     controller.start()
+    factory.options[0]?.onSamples([{ serverId: 'a-1', timestamp: 0, data: { cpu: 0 } }])
+    expect(onSampleBatches).toHaveBeenCalledOnce()
+    onSampleBatches.mockClear()
     factory.options[0]?.onSamples([{ serverId: 'a-1', timestamp: 1, data: { cpu: 1 } }])
     visibility.hidden = true
     visibility.emit()
@@ -324,4 +287,109 @@ describe('dashboard realtime coordination', () => {
     expect(onSampleBatches).not.toHaveBeenCalled()
     controller.dispose()
   })
+})
+
+it('刷新同步保留仍在订阅的增量，重试仅替换已停止的来源', () => {
+  vi.useFakeTimers()
+  const factory = connectionFactory()
+  const onSampleBatches = vi.fn()
+  const sources = [{ base: 'https://a.example', ids: ['a', 'old'] }, { base: 'https://b.example', ids: ['b'] }]
+  const controller = createDashboardRealtime({
+    getSources: () => sources, getTimeoutMinutes: () => 0, refreshRest: vi.fn(),
+    onSampleBatches, onSourceState: vi.fn(), onTimeoutChange: vi.fn(), onPausedChange: vi.fn(),
+    createSocket: factory.createSocket,
+  })
+  controller.start()
+  const first = { serverId: 'a', timestamp: Date.now(), data: { net_out_speed: 5 } }
+  const latest = { ...first, data: { net_out_speed: 9 } }
+  factory.options[0]?.onSamples([first])
+  factory.options[0]?.onSamples([latest, { ...latest, serverId: 'old' }])
+  sources[0]!.ids = ['a']
+  controller.sync()
+  vi.advanceTimersByTime(1000)
+  expect(onSampleBatches).toHaveBeenLastCalledWith([{ base: 'https://a.example', samples: [latest] }])
+  factory.options[1]?.onState('denied')
+  controller.retry('https://a.example')
+  expect(factory.options).toHaveLength(2)
+  controller.retry('https://b.example')
+  controller.retry('https://b.example')
+  expect(factory.options).toHaveLength(3)
+  expect(factory.options[2]?.recovering).toBe(true)
+  expect(factory.options[2]?.base).toBe('https://b.example')
+  expect(factory.connections[0]?.close).not.toHaveBeenCalled()
+  controller.dispose()
+})
+
+it('离线事件立即生效，断线清空余下缓冲', () => {
+  vi.useFakeTimers()
+  const factory = connectionFactory()
+  const onSampleBatches = vi.fn()
+  const base = 'https://a.example'
+  const controller = createDashboardRealtime({
+    getSources: () => [{ base, ids: ['a'] }], getTimeoutMinutes: () => 0, refreshRest: vi.fn(),
+    onSampleBatches, onSourceState: vi.fn(), onTimeoutChange: vi.fn(), onPausedChange: vi.fn(),
+    createSocket: factory.createSocket,
+  })
+  controller.start()
+  const socket = factory.options[0]!
+  const first = { serverId: 'a', timestamp: Date.now(), data: { cpu: 10 } }
+  socket.onSamples([first])
+  socket.onSamples([{ ...first, data: { net_out_speed: 9 } }, { ...first, data: { is_online: false } }])
+  expect(onSampleBatches).toHaveBeenCalledTimes(2)
+  socket.onSamples([first])
+  socket.onState('backoff')
+  expect(onSampleBatches).toHaveBeenCalledTimes(2)
+  vi.advanceTimersByTime(1000)
+  expect(onSampleBatches).toHaveBeenLastCalledWith([{ base, samples: [
+    { ...first, data: { net_out_speed: 9 } },
+    { ...first, data: { is_online: false } },
+  ] }])
+  controller.dispose()
+})
+
+it.each([120, 999, 1100])('节流后 %i ms 同步订阅，已接收的无时间推送只提交一次且保留接收时间', (delay) => {
+  vi.useFakeTimers()
+  const factory = connectionFactory()
+  const base = 'https://a.example'
+  const onSampleBatches = vi.fn()
+  const controller = createDashboardRealtime({
+    getSources: () => [{ base, ids: ['a'] }], getTimeoutMinutes: () => 0, refreshRest: vi.fn(),
+    onSampleBatches, onSourceState: vi.fn(), onTimeoutChange: vi.fn(), onPausedChange: vi.fn(),
+    createSocket: factory.createSocket,
+  })
+  controller.start()
+  const socket = factory.options[0]!
+  socket.onSamples([{ serverId: 'a', timestamp: Date.now(), data: { cpu: 10 } }])
+  vi.advanceTimersByTime(90)
+  const sample = { serverId: 'a', timestamp: null, data: { net_out_speed: 9 } }
+  const receivedAt = Date.now()
+  socket.onSamples([sample])
+  vi.advanceTimersByTime(delay - 90)
+  controller.sync()
+  vi.advanceTimersByTime(1000)
+  expect(onSampleBatches).toHaveBeenLastCalledWith([{ base, samples: [{ ...sample, receivedAt }] }])
+  vi.advanceTimersByTime(1500)
+  expect(onSampleBatches).toHaveBeenCalledTimes(2)
+  controller.dispose()
+})
+
+it('1008 后切后台再返回不自动重连', async () => {
+  const visibility = new FakeVisibility()
+  const factory = connectionFactory()
+  const controller = createDashboardRealtime({
+    getSources: () => [{ base: 'https://a.example', ids: ['a'] }], getTimeoutMinutes: () => 0,
+    refreshRest: async () => {}, onSampleBatches: vi.fn(), onSourceState: vi.fn(),
+    onTimeoutChange: vi.fn(), onPausedChange: vi.fn(), createSocket: factory.createSocket, documentRef: visibility,
+  })
+  controller.start()
+  factory.options[0]!.onState('denied')
+  visibility.hidden = true
+  visibility.emit()
+  visibility.hidden = false
+  visibility.emit()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(factory.connections).toHaveLength(1)
+  controller.retry('https://a.example')
+  expect(factory.connections).toHaveLength(2)
+  controller.dispose()
 })

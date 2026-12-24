@@ -1,3 +1,7 @@
+import { copyMetrics, metrics } from '@/domain/realtime-metrics'
+import { normalizeTimestampMilliseconds as millis } from '@/utils/format'
+import { applyLifecycle, FIVE_MINUTES_MS, presenceAt, rate, snapshotRates, type Lifecycle } from '@/domain/realtime-state'
+export { isDisconnected } from '@/domain/realtime-state'
 import { splitProviderTags } from './provider-tags'
 import type {
   ApiSource,
@@ -22,7 +26,6 @@ import {
   PROBE_TARGETS,
 } from '@/constants/probes'
 
-const FIVE_MINUTES_MS = 5 * 60 * 1000
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -210,15 +213,22 @@ function systemConfig(value: unknown): ServerSystemConfig | undefined {
   return Object.keys(result).length > 0 ? result : undefined
 }
 
-function isOnline(value: Record<string, unknown>, now: number): boolean {
-  if (value.is_online === true || value.is_online === false
-    || value.is_online === 1 || value.is_online === 0
-    || value.is_online === '1' || value.is_online === '0'
-    || value.is_online === 'true' || value.is_online === 'false') {
-    return booleanValue(value.is_online)
-  }
-  const updated = numberValue(value.last_updated) ?? numberValue(value.timestamp)
-  return updated !== null && updated <= now + FIVE_MINUTES_MS && now - updated <= FIVE_MINUTES_MS
+function onlineFlag(value: unknown): boolean | null {
+  if (booleanValue(value)) return true
+  return [false, 0, '0', 'false'].some(item => item === value) ? false : null
+}
+
+export function isOfflineSample(sample: CfsmRealtimeSample): boolean {
+  return onlineFlag(sample.data.is_online) === false
+}
+
+function speed(value: unknown): number | null {
+  const n = numberValue(value)
+  return n !== null && n >= 0 ? n : null
+}
+
+function report(input: Record<string, unknown>): number | null {
+  return millis(numberValue(input.sample_timestamp)) ?? millis(numberValue(input.last_updated))
 }
 
 function requiredRecord(value: unknown, label: string): Record<string, unknown> {
@@ -276,9 +286,19 @@ export function normalizeServer(
   const [load1, load5, load15] = loadValues(input.load_avg)
   const { tags, providerTags } = splitProviderTags(splitTags(input.tags))
 
-  return {
+  const time = report(input) ?? millis(numberValue(input.timestamp))
+  const lastUpdated = time !== null && time <= now + FIVE_MINUTES_MS ? time : null
+  const presence = presenceAt(onlineFlag(input.is_online), lastUpdated, now)
+  const networkInSpeed = speed(input.net_in_speed)
+  const networkOutSpeed = speed(input.net_out_speed)
+  const server: CfsmServer = {
     id,
     source,
+    presence,
+    rates: {
+      in: rate(networkInSpeed, lastUpdated, 'net_in_speed' in input),
+      out: rate(networkOutSpeed, lastUpdated, 'net_out_speed' in input),
+    },
     name: stringValue(input.name) ?? id,
     group: stringValue(input.server_group) ?? '',
     tags,
@@ -295,13 +315,13 @@ export function normalizeServer(
     websocketReportInterval: numberValue(input.wss_report_interval),
     hidden: booleanValue(input.is_hidden),
     sortOrder: numberValue(input.sort_order),
-    online: isOnline(input, now),
+    online: presence.state === 'online',
     cpu: numberValue(input.cpu),
     load1,
     load5,
     load15,
-    networkInSpeed: numberValue(input.net_in_speed),
-    networkOutSpeed: numberValue(input.net_out_speed),
+    networkInSpeed,
+    networkOutSpeed,
     networkReceived: numberValue(input.net_rx),
     networkTransmitted: numberValue(input.net_tx),
     monthlyNetworkReceived: numberValue(input.net_rx_monthly),
@@ -332,11 +352,12 @@ export function normalizeServer(
     ipV6Reachable: reachabilityValue(input.ip_v6),
     bootTime: numberValue(input.boot_time),
     agentVersion: stringValue(input.agent_version),
-    lastUpdated: numberValue(input.last_updated),
+    lastUpdated,
     timestamp: numberValue(input.timestamp),
     latestReportUpdates: latestReportUpdates(input.latestReportUpdates),
     systemConfig: systemConfig(input.sysConfig),
   }
+  return server.online ? server : snapshotRates(server)
 }
 
 /*
@@ -397,42 +418,108 @@ export function normalizeSocketBatch(value: unknown): CfsmRealtimeSample[] {
         if (!isRecord(rawSample)) return []
         const data = realtimeSampleData(rawSample)
         if (data === null) return []
-        const timestamp = numberValue(rawSample.ts)
-          ?? numberValue(rawSample.timestamp)
-          ?? numberValue(data.sample_timestamp)
-          ?? numberValue(data.last_updated)
-          ?? numberValue(data.timestamp)
-          ?? updateTimestamp
-        return [{ serverId, timestamp, data: { ...data }, index }]
+        const frame = numberValue(rawSample.ts) ?? numberValue(rawSample.timestamp)
+        // 纯状态帧中的 last_updated 可能只是上一次指标采集时间。
+        const statusOnly = onlineFlag(data.is_online) !== null && !sampleFields(data).length
+        const own = numberValue(data.sample_timestamp) ?? (statusOnly ? null : numberValue(data.last_updated))
+          ?? frame ?? numberValue(data.timestamp)
+        return [{ serverId, timestamp: own ?? updateTimestamp, data: { ...data }, index,
+          envelopeTime: own === null && updateTimestamp !== null }]
       })
       .sort((left, right) => {
         if (left.timestamp === null && right.timestamp === null) return left.index - right.index
         if (left.timestamp === null) return 1
         if (right.timestamp === null) return -1
-        return left.timestamp - right.timestamp || left.index - right.index
+        return (millis(left.timestamp) ?? 0) - (millis(right.timestamp) ?? 0) || left.index - right.index
       })
       .map((sample) => ({
         serverId: sample.serverId,
         timestamp: sample.timestamp,
         data: sample.data,
+        ...(sample.envelopeTime ? { envelopeTime: true } : {}),
       }))
   })
 }
 
-export function mergeRealtimeSample(
-  server: CfsmServer,
-  sample: CfsmRealtimeSample,
-  receivedAt = Date.now(),
-): CfsmServer {
-  if (server.id !== sample.serverId) return server
+function sampleFields(input: Record<string, unknown>): string[] {
+  return Object.keys(input).filter(key => {
+    if (!metrics.has(key)) return false
+    const value = input[key]
+    if (value === null) return true
+    if (key === 'net_in_speed' || key === 'net_out_speed') return speed(value) !== null
+    if (key.startsWith('ping_') || key.startsWith('loss_')) return value === false || numberValue(value) !== null
+    if (key === 'disk') return diskIoValue(value) !== undefined
+    if (key === 'gpu_info') return gpuValues(value).length > 0
+    if (key === 'load_avg') return loadValues(value).some(n => n !== null)
+    return numberValue(value) !== null
+  })
+}
+
+// 两个入口共用方向时间。纯上线事件不更新 lastUpdated，恢复速率也要对照事件时间。
+function canRestoreRate(server: CfsmServer, key: 'in' | 'out', at: number): boolean {
+  const prior = server.rates[key]
+  if (prior.state !== 'stale' && prior.state !== 'cleared') return true
+  const { source, at: eventAt } = server.presence
+  return at > (prior.measuredAt ?? server.lastUpdated ?? 0)
+    && (source !== 'event' || at >= (eventAt ?? 0))
+}
+
+function inspectSample(sample: CfsmRealtimeSample, now: number, server?: CfsmServer) {
   const input = sample.data
-  const normalized = normalizeServer({ ...input, id: server.id }, server.source, receivedAt)
-  const next: CfsmServer = {
-    ...server,
-    online: true,
-    lastUpdated: receivedAt,
-    timestamp: sample.timestamp ?? receivedAt,
+  const flag = onlineFlag(input.is_online)
+  const frame = millis(sample.timestamp)
+  const valid = sampleFields(input)
+  const reportAt = valid.length ? report(input) : null
+  const at = reportAt ?? (sample.envelopeTime ? null : frame)
+  // 外层时间可以淘汰旧消息，但不能记作末次采集。
+  const time = at ?? frame
+  if (time !== null && Math.abs(now - time) > FIVE_MINUTES_MS) return null
+
+  // 旧速率不能单独使节点上线。明确清空和其他指标仍各自生效。
+  const fields = valid.filter(key => {
+    if (!server || at === null || input[key] === null) return true
+    if (key === 'net_in_speed') return canRestoreRate(server, 'in', at)
+    if (key === 'net_out_speed') return canRestoreRate(server, 'out', at)
+    return true
+  })
+  if (!fields.length && flag === null && Object.keys(input).every(key => metrics.has(key)
+    || key === 'sample_timestamp' || key === 'timestamp' || key === 'last_updated')) return null
+  return { fields, flag, measured: fields.some(key => input[key] !== null), at }
+}
+
+export function confirmsRealtime(sample: CfsmRealtimeSample, now: number): boolean {
+  const event = inspectSample(sample, now)
+  return event !== null && (event.flag !== null || event.measured)
+}
+
+export function mergeRealtimeSample(server: CfsmServer, sample: CfsmRealtimeSample, receivedAt: number): CfsmServer {
+  return acceptRealtimeSample(server, sample, receivedAt)?.server ?? server
+}
+
+export function acceptRealtimeSample(server: CfsmServer, sample: CfsmRealtimeSample, receivedAt: number) {
+  if (server.id !== sample.serverId) return null
+  const event = inspectSample(sample, receivedAt, server)
+  if (!event) return null
+  const { fields, flag, measured, at } = event
+  const input = sample.data
+  const prior = server.presence
+  const boundary = prior.source === 'receipt' ? server.lastUpdated : prior.at
+  if (at !== null && boundary !== null) {
+    if (at < boundary || (at === boundary && prior.state === 'offline-explicit' && flag !== false)) return null
   }
+
+  const normalized = normalizeServer({ ...input, id: server.id }, server.source, receivedAt)
+  const next = { ...server, rates: { ...server.rates } }
+  if (measured || flag !== null) {
+    next.presence = presenceAt(flag ?? true, at, receivedAt, !measured)
+    next.online = next.presence.state === 'online'
+  }
+  if (measured && at !== null) {
+    next.lastUpdated = at
+    next.timestamp = sample.timestamp
+  }
+  if (fields.includes('net_in_speed')) next.rates.in = rate(normalized.networkInSpeed, at, true)
+  if (fields.includes('net_out_speed')) next.rates.out = rate(normalized.networkOutSpeed, at, true)
 
   const name = stringValue(input.name)
   if (name !== null) next.name = name
@@ -453,32 +540,9 @@ export function mergeRealtimeSample(
   if ('wss_report_interval' in input) next.websocketReportInterval = normalized.websocketReportInterval
   if ('is_hidden' in input) next.hidden = normalized.hidden
   if ('sort_order' in input) next.sortOrder = normalized.sortOrder
-  if ('is_online' in input) next.online = normalized.online
-  if ('cpu' in input) next.cpu = normalized.cpu
-  if ('load_avg' in input) {
-    next.load1 = normalized.load1
-    next.load5 = normalized.load5
-    next.load15 = normalized.load15
-  }
-  if ('net_in_speed' in input) next.networkInSpeed = normalized.networkInSpeed
-  if ('net_out_speed' in input) next.networkOutSpeed = normalized.networkOutSpeed
-  if ('net_rx' in input) next.networkReceived = normalized.networkReceived
-  if ('net_tx' in input) next.networkTransmitted = normalized.networkTransmitted
-  if ('net_rx_monthly' in input) next.monthlyNetworkReceived = normalized.monthlyNetworkReceived
-  if ('net_tx_monthly' in input) next.monthlyNetworkTransmitted = normalized.monthlyNetworkTransmitted
-  if ('processes' in input) next.processes = normalized.processes
-  if ('tcp_conn' in input) next.tcpConnections = normalized.tcpConnections
-  if ('udp_conn' in input) next.udpConnections = normalized.udpConnections
-  if ('ram_total' in input) next.memoryTotal = normalized.memoryTotal
-  if ('ram_used' in input) next.memoryUsed = normalized.memoryUsed
-  if ('swap_total' in input) next.swapTotal = normalized.swapTotal
-  if ('swap_used' in input) next.swapUsed = normalized.swapUsed
-  if ('disk_total' in input) next.diskTotal = normalized.diskTotal
-  if ('disk_used' in input) next.diskUsed = normalized.diskUsed
-  if ('disk' in input) next.diskIo = normalized.diskIo
+  copyMetrics(next, normalized, fields)
   if ('cpu_cores' in input) next.cpuCores = normalized.cpuCores
   if ('cpu_info' in input) next.cpuInfo = normalized.cpuInfo
-  if ('gpu_info' in input) next.gpus = normalized.gpus
   if ('arch' in input) next.architecture = normalized.architecture
   if ('os' in input) next.operatingSystem = normalized.operatingSystem
   if ('kernel_version' in input) next.kernelVersion = normalized.kernelVersion
@@ -488,18 +552,54 @@ export function mergeRealtimeSample(
   if ('boot_time' in input) next.bootTime = normalized.bootTime
   if ('agent_version' in input) next.agentVersion = normalized.agentVersion
 
-  const latency = { ...server.latency }
-  const packetLoss = { ...server.packetLoss }
-  for (const target of PROBE_TARGETS) {
-    const pingKey = `ping_${target}`
-    const lossKey = `loss_${target}`
-    if (pingKey in input) latency[target] = normalized.latency[target]
-    if (lossKey in input) packetLoss[target] = normalized.packetLoss[target]
-  }
-  next.latency = latency
-  next.packetLoss = packetLoss
+  return { server: next.online ? next : snapshotRates(next), fields, at }
+}
 
-  return next
+type Change = Lifecycle | { type: 'sample', sample: CfsmRealtimeSample, receivedAt: number }
+
+/** 每个节点只记录请求在途期间的输入，回放与正常更新共用同一组纯函数。 */
+export class RefreshTransaction {
+  private readonly events: Change[] = []
+
+  constructor(private readonly before: CfsmServer) {}
+
+  record(event: Change): void {
+    this.events.push(structuredClone(event))
+  }
+
+  finish(fresh: CfsmServer, now: number): CfsmServer {
+    const before = this.before
+    const time = fresh.lastUpdated ?? 0
+    const older = time < (before.lastUpdated ?? 0)
+    let current = { ...fresh, rates: { ...fresh.rates } }
+    if (older) {
+      copyMetrics(current, before, [...metrics])
+      current.lastUpdated = before.lastUpdated
+      current.timestamp = before.timestamp
+    }
+    // 指标和上下线事件各自比较。无时标事件只保护到下一次真实上报。
+    const prior = before.presence
+    const boundary = prior.source === 'receipt' ? before.lastUpdated ?? 0 : prior.at ?? 0
+    const keepTie = prior.state === 'offline-explicit' || prior.source === 'receipt'
+    if (older || time < boundary || (time === boundary && keepTie)) {
+      current.presence = prior
+      current.online = before.online
+    }
+    for (const key of ['in', 'out'] as const) {
+      const column = key === 'in' ? 'networkInSpeed' : 'networkOutSpeed'
+      if (older || fresh.rates[key].state === 'missing' || !canRestoreRate(before, key, time)) {
+        current.rates[key] = before.rates[key]
+        current[column] = before[column]
+      }
+    }
+    if (!current.online) current = snapshotRates(current)
+    for (const event of this.events) {
+      current = event.type === 'sample'
+        ? mergeRealtimeSample(current, event.sample, event.receivedAt)
+        : applyLifecycle(current, event)
+    }
+    return applyLifecycle(current, { type: 'check', at: now })
+  }
 }
 
 export function normalizeHistory(value: unknown): HistoryPoint[] {

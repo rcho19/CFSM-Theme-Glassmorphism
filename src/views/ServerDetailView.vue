@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import OfflineDuration from '@/components/OfflineDuration.vue'
+import { useRealtimeNotices } from '@/composables/useRealtimeNotices'
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useEventListener } from '@vueuse/core'
 import { shouldIgnorePageShortcut } from '@/utils/keyboard'
@@ -60,10 +62,14 @@ const {
   pingHistoryState,
   issue,
   refreshIssue,
-  fallbackActive,
+  socketState,
   timedOut,
   paused,
 } = storeToRefs(detail)
+useRealtimeNotices(() => server.value ? [{
+  key: server.value.source.base + '::' + server.value.id,
+  state: socketState.value,
+}] : [], detail.retryRealtime)
 const mounted = ref(false)
 
 const routeId = computed(() => (
@@ -557,7 +563,8 @@ onUnmounted(() => detail.close())
             </div>
 
             <AppBadge :variant="server.online ? 'default' : 'destructive'">
-              {{ server.online ? '在线' : '离线' }}
+              <span v-if="server.online">在线</span>
+              <OfflineDuration v-else :last-updated="server.lastUpdated" />
             </AppBadge>
 
             <div v-if="server.tags.length" class="detail-topbar__tags">
@@ -638,10 +645,6 @@ onUnmounted(() => detail.close())
                 恢复实时连接
               </button>
             </div>
-          </div>
-          <div v-if="fallbackActive" class="notice notice--warning" role="status">
-            <strong>实时连接暂不可用</strong>
-            <span>暂时改为每 {{ theme.runtime.dataUpdateInterval }} 秒刷新一次，连接恢复后会自动切回实时更新。</span>
           </div>
           <div v-if="refreshIssue" class="notice notice--warning" role="status">
             <strong>{{ issueCopy(refreshIssue, 'detail').title }}</strong>

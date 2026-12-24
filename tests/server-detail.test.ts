@@ -234,7 +234,7 @@ describe('实时样本缓冲', () => {
     expect(merged.server.cpu).toBe(30)
   })
 
-  it('实时缺口按绝对时间判断：密度不一致不算断线，真断了才留占位', () => {
+  it('实时缺口按明确断点判断：密度不一致不算断线，真断了才留占位', () => {
     // 垫底历史约 10 秒一点、推送约 2 秒一点，这种密度差异以前会被判成缺口，图上出现空白。
     const mixed = [
       liveHistoryPoint(server, START),
@@ -244,8 +244,10 @@ describe('实时样本缓冲', () => {
       liveHistoryPoint(server, START + 24_000),
     ]
     expect(buildLiveChartRows(mixed).every((row) => row.point !== null)).toBe(true)
-    // 真的断了一分钟以上才插占位行。
+
     const broken = [...mixed, liveHistoryPoint(server, START + 24_000 + 120_000)]
+    expect(buildLiveChartRows(broken).every(row => row.point !== null)).toBe(true)
+    broken[1]!.breakAfter = true
     const rows = buildLiveChartRows(broken)
     expect(rows.filter((row) => row.point === null)).toHaveLength(1)
   })

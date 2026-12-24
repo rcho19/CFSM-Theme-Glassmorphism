@@ -1,3 +1,4 @@
+import { copyMetrics } from './realtime-metrics'
 import { PROBE_TARGETS } from '@/constants/probes'
 import type { CfsmServer, HistoryPoint, ProbeLabels, ProbeTarget, ProbeValue } from '@/types/cfsm'
 import { normalizeTimestampMilliseconds } from '@/utils/format'
@@ -217,6 +218,11 @@ export function liveHistoryPoint(server: CfsmServer, timestamp: number): History
   }
 }
 
+export function breakLiveSeries(points: readonly HistoryPoint[]): HistoryPoint[] {
+  const last = points.at(-1)
+  return last ? [...points.slice(0, -1), { ...last, breakAfter: true }] : []
+}
+
 /** 追加一个点并裁掉超出时间窗口或条数上限的旧点；返回新数组，输入不变。 */
 export function appendLivePoint(
   points: readonly HistoryPoint[],
@@ -250,21 +256,23 @@ export function seedLivePoints(
   for (const point of [...history, ...live]) {
     const timestamp = normalizeTimestampMilliseconds(point.timestamp)
     if (timestamp !== null && timestamp >= earliest) {
-      byTimestamp.set(timestamp, { ...point, timestamp })
+      const prior = byTimestamp.get(timestamp)
+      const merged = { ...(prior && point.sampleFields ? prior : point), timestamp }
+      if (prior && point.sampleFields) {
+        // 只用这次推送实际携带的字段覆盖历史或另一条稀疏帧。
+        copyMetrics(merged, point, point.sampleFields)
+        if (prior.sampleFields) merged.sampleFields = [...new Set([...prior.sampleFields, ...point.sampleFields])]
+      }
+      if (prior?.breakAfter || point.breakAfter) merged.breakAfter = true
+      byTimestamp.set(timestamp, merged)
     }
   }
   const merged = [...byTimestamp.values()].sort((left, right) => left.timestamp - right.timestamp)
   return merged.length > maxPoints ? merged.slice(merged.length - maxPoints) : merged
 }
 
-/**
- * 「实时」档位的绘图行。
- *
- * 历史用的 `buildChartRows` 按「中位间隔 × 2」判断缺口，那套阈值在实时缓冲上会误判：
- * 垫底历史与推送样本的密度不同，稀的那一段就被整段当成断线，图上出现一条条空白。
- * 这里改用绝对阈值：只有真的断了 `gapMs`（默认一分钟）才插占位行，密度差异不算缺口。
- */
-export function buildLiveChartRows(points: readonly HistoryPoint[], gapMs = 60_000): ChartRow[] {
+/** 断点只由连接中断、节点离线或过期产生，稀疏采样本身不是断线。 */
+export function buildLiveChartRows(points: readonly HistoryPoint[]): ChartRow[] {
   const samples = [...points]
     .filter((point) => Number.isFinite(point.timestamp))
     .sort((left, right) => left.timestamp - right.timestamp)
@@ -272,7 +280,7 @@ export function buildLiveChartRows(points: readonly HistoryPoint[], gapMs = 60_0
   const rows: ChartRow[] = []
   samples.forEach((sample, index) => {
     const previous = samples[index - 1]
-    if (previous && sample.timestamp - previous.timestamp > gapMs) {
+    if (previous?.point.breakAfter) {
       rows.push({ timestamp: (previous.timestamp + sample.timestamp) / 2, point: null })
     }
     rows.push(sample)

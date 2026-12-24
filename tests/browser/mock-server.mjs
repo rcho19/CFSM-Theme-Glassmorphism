@@ -53,6 +53,10 @@ server.on('upgrade', (req,socket) => {
   const key = req.headers['sec-websocket-key']
   if (typeof key !== 'string') return socket.destroy()
   socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + createHash('sha1').update(key+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')+'\r\n\r\n')
+  // 合成站点仅接收订阅和心跳。稀疏模式的样本间隔长于心跳期限，需单独回应。
+  socket.on('data', () => {
+    if (!socket.destroyed) socket.write(frame({ type: 'pong' }))
+  })
   const timer=setInterval(()=>{if(!socket.destroyed)socket.write(frame({type:'batchUpdate',updates:[{serverId:data.id,samples:[{ts:Date.now(),data:{cpu:25,last_updated:Date.now()}}]}]}))},sparseLive?120000:1000)
   socket.on('error',()=>clearInterval(timer));socket.on('close',()=>clearInterval(timer))
 })

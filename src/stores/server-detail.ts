@@ -1,3 +1,4 @@
+import { applyLifecycle } from '@/domain/realtime-state'
 import { computed, ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import type {
@@ -15,20 +16,21 @@ import {
   fetchHistory,
   fetchServer,
   fetchServerFromSources,
-  mergeRealtimeSample,
+  acceptRealtimeSample,
+  isDisconnected,
+  RefreshTransaction,
   type DetailRealtimeController,
   type HistoryHours,
 } from '@/services/cfsm'
 import {
   appendLivePoint,
+  breakLiveSeries,
   buildLiveChartRows,
   liveHistoryPoint,
   LIVE_SEED_HOURS,
   seedLivePoints,
 } from '@/domain/server-detail'
-import { normalizeTimestampMilliseconds } from '@/utils/format'
 import { useAppStore } from './app'
-import { useThemeSettingsStore } from './theme-settings'
 
 export type DetailLoadState = 'idle' | 'loading' | 'ready' | 'error'
 export type HistoryLoadState = 'idle' | 'loading' | 'ready' | 'empty' | 'error'
@@ -45,15 +47,22 @@ export function mergeDetailLiveSamples(
   points: readonly HistoryPoint[],
   samples: readonly CfsmRealtimeSample[],
   receivedAt: number,
+  changes?: RefreshTransaction,
 ): { server: CfsmServer, points: HistoryPoint[], matched: number } {
   let current = server
   let nextPoints = [...points]
   let matched = 0
   for (const sample of samples) {
-    if (sample.serverId !== current.id) continue
-    current = mergeRealtimeSample(current, sample, receivedAt)
-    const timestamp = normalizeTimestampMilliseconds(sample.timestamp) ?? receivedAt
-    nextPoints = appendLivePoint(nextPoints, liveHistoryPoint(current, timestamp))
+    const accepted = acceptRealtimeSample(current, sample, receivedAt)
+    if (!accepted) continue
+    changes?.record({ type: 'sample', sample, receivedAt })
+    const { server: next, fields, at } = accepted
+    if (current.online && !next.online) nextPoints = breakLiveSeries(nextPoints)
+    current = next
+    if (fields.length && current.online) {
+      const point = liveHistoryPoint(current, at ?? receivedAt)
+      nextPoints = appendLivePoint(nextPoints, { ...point, sampleFields: fields })
+    }
     matched += 1
   }
   return { server: current, points: nextPoints, matched }
@@ -61,7 +70,6 @@ export function mergeDetailLiveSamples(
 
 export const useServerDetailStore = defineStore('server-detail', () => {
   const app = useAppStore()
-  const theme = useThemeSettingsStore()
   const server = shallowRef<CfsmServer | null>(null)
   const sourceConfig = shallowRef<SiteConfig | null>(null)
   const sourceConfigState = ref<DetailLoadState>('idle')
@@ -102,13 +110,14 @@ export const useServerDetailStore = defineStore('server-detail', () => {
   const ownPingHistoryIssue = ref<CfsmRequestIssue | null>(null)
   const refreshIssue = ref<CfsmRequestIssue | null>(null)
   const socketState = ref<CfsmSocketState>('idle')
-  const fallbackActive = ref(false)
   const timedOut = ref(false)
   const paused = ref(false)
   const lastRealtimeAt = ref<number | null>(null)
+  let staleTimer: ReturnType<typeof setInterval> | undefined
   let realtime: DetailRealtimeController | null = null
   let requestController: AbortController | null = null
   let revision = 0
+  let pendingChanges: RefreshTransaction | undefined
   /*
    * 每次历史请求单独编号。只比较「窗口是否仍相同」挡不住同窗口的更早一次请求：
    * 1 小时 → 24 小时 → 1 小时时，第一份 1 小时响应最后到达，窗口比较仍然成立，
@@ -125,7 +134,7 @@ export const useServerDetailStore = defineStore('server-detail', () => {
   const pingHistoryState = computed(() => (pingFollowsHistory.value ? historyState.value : ownPingHistoryState.value))
   const pingHistoryIssue = computed(() => (pingFollowsHistory.value ? historyIssue.value : ownPingHistoryIssue.value))
   const pingHistoryPoints = computed(() => pingHistory.value?.points ?? [])
-  /** 「实时」缓冲的绘图行：缺口按绝对时间判断，密度差异不算断线。 */
+  /** 「实时」缓冲的绘图行：缺口按明确断点判断，密度差异不算断线。 */
   const liveRows = computed(() => buildLiveChartRows(livePoints.value))
   /*
    * 切换「实时」档位时历史窗口保持不变，延迟区仍画自己的历史快照。
@@ -160,10 +169,10 @@ export const useServerDetailStore = defineStore('server-detail', () => {
   }
 
   function stopRealtime(): void {
+    clearInterval(staleTimer)
     realtime?.dispose()
     realtime = null
     socketState.value = 'idle'
-    fallbackActive.value = false
     timedOut.value = false
     paused.value = false
   }
@@ -172,39 +181,54 @@ export const useServerDetailStore = defineStore('server-detail', () => {
     const current = server.value
     if (!current) return
     const receivedAt = Date.now()
-    const merged = mergeDetailLiveSamples(current, livePoints.value, samples, receivedAt)
+    const merged = mergeDetailLiveSamples(current, livePoints.value, samples, receivedAt, pendingChanges)
     if (merged.matched === 0) return
     server.value = merged.server
     lastRealtimeAt.value = receivedAt
     livePoints.value = merged.points
   }
 
-  function startRealtime(): void {
+  function startRealtime(recovering = false): void {
     stopRealtime()
     const current = server.value
     if (!current) return
     realtime = createDetailRealtime({
+      recovering,
       base: current.source.base,
       serverId: current.id,
       timeoutMinutes: sourceConfig.value?.frontendWebsocketTimeoutMinutes ?? 0,
-      /* 与首页同一个设置项：只影响 WebSocket 不可用时的 REST 回退刷新间隔。 */
-      fallbackIntervalMs: () => theme.runtime.dataUpdateInterval * 1000,
       refreshRest: refreshServer,
       onSamples: applySamples,
       onState: (nextState) => {
         socketState.value = nextState
-      },
-      onFallbackChange: (active) => {
-        fallbackActive.value = active
+        if (isDisconnected(nextState) && server.value) {
+          const event = { type: 'disconnect' } as const
+          pendingChanges?.record(event)
+          server.value = applyLifecycle(server.value, event)
+          livePoints.value = breakLiveSeries(livePoints.value)
+        }
       },
       onTimeoutChange: (active) => {
         timedOut.value = active
       },
       onPausedChange: (active) => {
         paused.value = active
+        if (active) socketState.value = 'paused'
       },
     })
     realtime.start()
+    staleTimer = setInterval(() => {
+      const latest = server.value
+      if (latest && socketState.value === 'open') {
+        const check = { type: 'check', at: Date.now() } as const
+        pendingChanges?.record(check)
+        const next = applyLifecycle(latest, check)
+        if (next !== latest) {
+          server.value = next
+          livePoints.value = breakLiveSeries(livePoints.value)
+        }
+      }
+    }, 30_000)
   }
 
   async function refreshServer(): Promise<void> {
@@ -212,23 +236,21 @@ export const useServerDetailStore = defineStore('server-detail', () => {
     const controller = requestController
     if (!current || !controller) return
     const expectedRevision = revision
+    const changes = new RefreshTransaction(current)
+    pendingChanges = changes
     try {
       const refreshed = await fetchServer(current.id, current.source.base, {
         signal: controller.signal,
       })
-      if (!controller.signal.aborted && expectedRevision === revision) {
+      if (!controller.signal.aborted && expectedRevision === revision && pendingChanges === changes) {
         refreshIssue.value = null
-        // WSS 在 REST 请求期间已经推进过快照时，不允许较早的 REST 值回跳覆盖。
-        if (server.value !== current) return
-        server.value = refreshed
-        /*
-         * WebSocket 不可用时会退化成 REST 轮询，这条路径同样要往实时缓冲补点，
-         * 否则「实时」档位在降级期间会停住不动。间隔随轮询间隔变宽，点仍是真实采样。
-         */
-        livePoints.value = appendLivePoint(livePoints.value, liveHistoryPoint(refreshed, Date.now()))
+        const snapshot = changes.finish(refreshed, Date.now())
+        if (server.value?.online && !snapshot.online) livePoints.value = breakLiveSeries(livePoints.value)
+        server.value = isDisconnected(socketState.value) || socketState.value === 'reconnecting' || paused.value
+          ? applyLifecycle(snapshot, { type: 'disconnect' }) : snapshot
       }
     } catch (error) {
-      if (controller.signal.aborted || expectedRevision !== revision) return
+      if (controller.signal.aborted || expectedRevision !== revision || pendingChanges !== changes) return
       const nextIssue = classifyCfsmRequestError(error)
       refreshIssue.value = nextIssue
       if (nextIssue.kind === 'not-found' || nextIssue.kind === 'unauthorized' || nextIssue.kind === 'forbidden') {
@@ -240,6 +262,8 @@ export const useServerDetailStore = defineStore('server-detail', () => {
         stopRealtime()
       }
       throw error
+    } finally {
+      if (pendingChanges === changes) pendingChanges = undefined
     }
   }
 
@@ -354,6 +378,7 @@ export const useServerDetailStore = defineStore('server-detail', () => {
     bases: readonly string[],
     preferredBase?: string,
   ): Promise<void> {
+    pendingChanges = undefined
     revision += 1
     const expectedRevision = revision
     requestController?.abort('detail changed')
@@ -400,9 +425,16 @@ export const useServerDetailStore = defineStore('server-detail', () => {
     }
   }
 
+  function retryRealtime(): void {
+    if (socketState.value === 'unavailable' || socketState.value === 'denied') startRealtime(true)
+  }
+
   async function refresh(): Promise<void> {
+    const currentRevision = revision
     await Promise.allSettled([
-      refreshServer(),
+      refreshServer().then(() => {
+        if (currentRevision === revision) retryRealtime()
+      }),
       loadHistory(historyHours.value),
       pingFollowsHistory.value ? Promise.resolve() : loadPingHistory(ownPingHistoryHours.value),
     ])
@@ -421,6 +453,7 @@ export const useServerDetailStore = defineStore('server-detail', () => {
   }
 
   function close(): void {
+    pendingChanges = undefined
     revision += 1
     requestController?.abort('detail closed')
     requestController = null
@@ -452,7 +485,6 @@ export const useServerDetailStore = defineStore('server-detail', () => {
     pingHistoryIssue,
     refreshIssue,
     socketState,
-    fallbackActive,
     timedOut,
     paused,
     lastRealtimeAt,
@@ -461,6 +493,7 @@ export const useServerDetailStore = defineStore('server-detail', () => {
     loadHistory,
     selectHistoryRange,
     loadPingHistory,
+    retryRealtime,
     continueAfterTimeout,
     pauseAfterTimeout,
     resume,

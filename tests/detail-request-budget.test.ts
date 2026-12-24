@@ -310,7 +310,7 @@ describe('detail page request budget', () => {
     sockets.at(-1)?.onmessage?.({
       data: JSON.stringify({
         type: 'batchUpdate',
-        updates: [{ serverId: 'node-1', samples: [{ ts: 1_700_000_010, data: { cpu: 88 } }] }],
+        updates: [{ serverId: 'node-1', samples: [{ ts: Date.now(), data: { cpu: 88 } }] }],
       }),
     })
     releaseRefresh?.(jsonResponse({ id: 'node-1', name: 'Node 1', cpu: 20 }))

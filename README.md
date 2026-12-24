@@ -2,7 +2,7 @@
 
 面向 CF-Server-Monitor 的毛玻璃主题二次开发分支，基于 [allury 的移植版](https://github.com/allury/CFSM-Glassmorphism)，视觉与三网组件参考 [Komari Glassmorphism](https://github.com/sanrokamlan-prog/komari-theme-Glassmorphism)。保留 MIT 许可和原作者署名。
 
-**当前版本：v1.3.2。** 本版同步上游 v3.4.5 的适用性能、列表与搜索更新，修复最新 Ping 统计、后台背景继承和暗色详情选中态，支持亮暗背景分别上传保存。[中文发布说明](docs/releases/v1.3.2.md) · [下载正式版](https://github.com/rcho19/CFSM-Theme-Glassmorphism/releases/tag/v1.3.2)
+**当前版本 v1.3.3** 改进首页与详情页的实时统计、离线时长和断线提示。[中文发布说明](docs/releases/v1.3.3.md) · [下载正式版](https://github.com/rcho19/CFSM-Theme-Glassmorphism/releases/tag/v1.3.3)
 
 ## 功能
 
@@ -19,15 +19,22 @@
 2. 进入“主题商店 → 自定义主题 URL”，填写下面的固定版本地址，点击“应用自定义”。这会更换站点访客看到的主题。
 
    ```text
-   https://github.com/rcho19/CFSM-Theme-Glassmorphism/tree/theme-v1.3.2
+   https://github.com/rcho19/CFSM-Theme-Glassmorphism/tree/theme-v1.3.3
    ```
 
 3. 另开标签页刷新首页，检查首页、三网、详情和管理入口。
 4. 使用新版三网时，后台开启“显示三网详情”，再进入主题的“主题设置 → 三网”开启“启用新版三网”。首次调整可先“保存到此浏览器”；需要跨浏览器生效时，再由管理员“保存到 CFSM 后端”。
 
-`theme-v1.3.2` 是可安装的固定产物标签；`v1.3.2` 和 `main` 保存源码，不能直接作为安装地址。ZIP 附件见 [Release](https://github.com/rcho19/CFSM-Theme-Glassmorphism/releases/tag/v1.3.2)，压缩包根目录仅有 `index.html` 和 `assets/`。
+`theme-v1.3.3` 是可安装的固定产物标签。`v1.3.3` 和 `main` 保存源码，不能直接作为安装地址。ZIP 附件见 [Release](https://github.com/rcho19/CFSM-Theme-Glassmorphism/releases/tag/v1.3.3)，压缩包根目录仅有 `index.html` 和 `assets/`。
 
 回滚时重新应用 [v1.3.1 固定地址](https://github.com/rcho19/CFSM-Theme-Glassmorphism/tree/theme-v1.3.1) 或之前保存的主题地址；仅在确实改过后端配置时恢复相应 JSON。旧版不支持本次主题内嵌图片规则，回滚时恢复原有背景配置。本次升级不需要修改 Worker、数据库或 Agent。[完整入口与回滚说明](docs/USAGE.md)
+
+## v1.3.3 的变化
+
+- 首页首批数据和空闲后的首次更新立即显示。连续推送时每秒最多合并刷新一次。
+- 断线或离线后，过期速率退出实时统计。上下行分别恢复，真实零值有效。
+- 增加分来源的连接提示和节点离线时长，修正刷新与推送交错时的状态回退及详情图表断点。
+- 移除无效的更新间隔设置。升级影响见[中文发布说明](docs/releases/v1.3.3.md)。
 
 ## v1.3.2 的变化
 

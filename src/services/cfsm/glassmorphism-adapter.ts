@@ -100,6 +100,8 @@ export function toGlassServer(server: CfsmServer, config: SiteConfig | null): Gl
     swap: resourceMetric(server.swapUsed, server.swapTotal),
     disk: resourceMetric(server.diskUsed, server.diskTotal),
     network: {
+      staleInSpeed: server.rates.in.state !== 'fresh',
+      staleOutSpeed: server.rates.out.state !== 'fresh',
       inSpeed: finiteNonNegative(server.networkInSpeed),
       outSpeed: finiteNonNegative(server.networkOutSpeed),
       received: finiteNonNegative(server.networkReceived),
@@ -149,7 +151,7 @@ export function toGlassServer(server: CfsmServer, config: SiteConfig | null): Gl
     kernelVersion: server.kernelVersion,
     agentVersion: server.agentVersion,
     bootTime: finiteNonNegative(server.bootTime),
-    lastUpdated: server.lastUpdated ?? server.timestamp,
+    lastUpdated: server.lastUpdated,
   }
 }
 

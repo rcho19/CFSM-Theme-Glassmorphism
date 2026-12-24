@@ -1,5 +1,14 @@
 # 功能兼容矩阵
 
+## v1.3.3 本地验收范围
+
+| 功能 | 当前行为 |
+| --- | --- |
+| 首页与详情实时连接 | 分来源订阅，断线与节点离线分别处理，切后台无故障提示 |
+| 上下行统计 | 快照仍供卡片查看，合计、峰值和排序只计算在线且方向有效的值 |
+| 离线时长 | 根据真实末次上报估算，时间缺失时只显示离线 |
+| 旧更新间隔 | 已移除，断线不启动 REST 轮询 |
+
 > 2026-12-03 本地迁移增加 v3.4.5 列头排序、智能搜索和性能改进。详情「最新 Ping」现按所选历史范围末样本显示。兼容矩阵其余行保留原审计归属，增量见 [同步记录](UPSTREAM_SYNC.md#2026-12-03-本地迁移-v345)。
 
 > 2026-11-18：当前版本为 v1.3.1，支持范围与本版验收见 [使用说明](USAGE.md) 和 [发布验收](RELEASE_READINESS_2026-11-18.md)。本版调整三网入口、配色及布局，不改变 CFSM 数据接口或主题设置 schema。以下分轮条目保留历史审计归属，不作为最新生产验收结论。
@@ -149,7 +158,6 @@ CFSM 仍只按可靠 `region` 做地球定位，后台仍外链 `/admin#admin`�
 | 延迟窗口小图 | 历史延迟序列 | `/api/servers` ping/loss 窗口 | 使用真实稀疏时间戳，不补点 | ✅ 一致 |
 | 在线状态 | Komari online 字段 | is_online 或 last_updated/timestamp | 遵循五分钟在线阈值 | 🟢 等价实现 |
 | 多 API Base | 原主题单后端 | apiBase meta 可配置多个 origin | 每个节点保存 source ownership | 🟢 等价实现 |
-| 定时刷新间隔 | dataUpdateInterval/RPC | REST 回退 + Agent 配置的 WSS 上报节奏 | 设置只控制 WebSocket 不可用时的 REST 补偿轮询；WSS 按 `wss_report_interval` 推送，前端不强制为 5 秒或 10 秒 | 🟡 降级实现 |
 | 实时订阅 | `/api/clients` | `/api/ws` | 每个 base 独立连接、订阅其自身 IDs、增量合并 | 🟢 等价实现 |
 | 单节点详情初始数据 | Komari node RPC | `/api/server?id=` | 已实现详情只拉单节点；owning base 已知时不探测其他来源 | 🟢 等价实现 |
 | 历史指标 | load/ping records | `/api/history/all?id=&hours=` | 已实现官方九种周期、稀疏点 ECharts 图表与真实空/错误状态 | 🟢 等价实现 |

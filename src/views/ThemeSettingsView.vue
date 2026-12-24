@@ -100,12 +100,6 @@ function issueFor(key: keyof ThemeSettings): string | null {
   return theme.draftIssues.find((issue) => issue.key === key)?.message ?? null
 }
 
-/** 旧字段保留以便回滚，本版不启动 REST 轮询。 */
-function fieldState(key: keyof ThemeSettings): string | null {
-  if (key !== 'dataUpdateInterval') return null
-  return '仅保留旧配置，自动 REST 轮询已禁用。'
-}
-
 function fieldEnabled(field: ThemeField): boolean {
   if (field.key === 'hideThemeSettingsWhenLoggedOut' && !authorized.value) return false
   return isFieldEnabled(field, theme.draft)
@@ -422,7 +416,6 @@ watch(() => app.themeSettingsAccess, (access) => {
                       </button>
                     </template>
                     <small v-if="field.note" class="settings-note">{{ field.note }}</small>
-                    <small v-if="fieldState(field.key)" class="settings-state">{{ fieldState(field.key) }}</small>
                   </component>
                 </template>
               </div>

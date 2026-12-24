@@ -17,7 +17,7 @@ import {
   type LoadChartContext,
   type PingTaskLine,
 } from '@/domain/detail-chart-options'
-import { buildChartRows } from '@/domain/server-detail'
+import { buildChartRows, buildLiveChartRows } from '@/domain/server-detail'
 import {
   ACCESSIBLE_LINE_TYPES,
   getChartSeriesPalette,
@@ -431,4 +431,16 @@ describe('负载图「实时」档位的时间格式', () => {
     expect(cpuChartOption({ ...context(), hours }).xAxis.data.every((label) => label.includes('/'))).toBe(true)
     expect(tooltipOf(hours)).not.toMatch(/\d{2}:\d{2}:\d{2}/)
   })
+})
+
+it('稀疏方向仅在明确断点插入空行，补载历史不被借作断点', () => {
+  const point = { ...points[0]!, networkInSpeed: 7 }
+  const rows = buildLiveChartRows([
+    { ...point, timestamp: 1, breakAfter: true },
+    { ...point, timestamp: 2, sampleFields: ['cpu'] },
+    { ...point, timestamp: 3, networkInSpeed: 8 },
+  ])
+  const series = networkChartOption({ ...context(), rows }).series[0]!
+  expect(series.connectNulls).toBe(false)
+  expect(series.data).toEqual([[0, 7], [1, null], [3, 8]])
 })

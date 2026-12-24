@@ -63,7 +63,7 @@ describe('厂商标签约定', () => {
     const server = normalizeServer({ id: 'node', tags: '生产,AS3258,org xTom Japan Corporation' }, source)
     expect(server.tags).toEqual(['生产'])
     expect(server.providerTags).toEqual({ asn: 'AS3258', org: 'xTom Japan Corporation' })
-    const next = mergeRealtimeSample(server, { serverId: 'node', timestamp: 1, data: { tags: 'AS20473' } })
+    const next = mergeRealtimeSample(server, { serverId: 'node', timestamp: 1_800_000_000_000, data: { tags: 'AS20473' } }, 1_800_000_000_000)
     expect(next.tags).toEqual([])
     expect(next.providerTags).toEqual({ asn: 'AS20473', org: null })
   })

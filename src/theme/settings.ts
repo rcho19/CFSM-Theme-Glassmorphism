@@ -16,7 +16,6 @@ export interface ThemeSettings {
   threeNetSparkline: boolean
   threeNetBindings: string
   themeMode: ThemeMode
-  dataUpdateInterval: number
   rpcTransportMode: 'http'
   defaultViewMode: 'card' | 'list'
   nodeCardSize: NodeCardSize
@@ -71,7 +70,6 @@ export const THEME_SETTING_KEYS = [
   'threeNetSparkline',
   'threeNetBindings',
   'themeMode',
-  'dataUpdateInterval',
   'rpcTransportMode',
   'defaultViewMode',
   'nodeCardSize',
@@ -155,7 +153,6 @@ export const DEFAULT_THEME_SETTINGS: Readonly<ThemeSettings> = Object.freeze({
   threeNetSparkline: true,
   threeNetBindings: '{}',
   themeMode: 'beijing',
-  dataUpdateInterval: 5,
   rpcTransportMode: 'http',
   defaultViewMode: 'card',
   nodeCardSize: 'compact',
@@ -419,7 +416,6 @@ export function normalizeThemeSettingsLayer(
     threeNetSparkline: booleanValue(input.threeNetSparkline, fallback.threeNetSparkline),
     threeNetBindings: textValue(input.threeNetBindings, fallback.threeNetBindings),
     themeMode: oneOf(normalizedThemeMode, ['beijing', 'system', 'light', 'dark'], fallback.themeMode),
-    dataUpdateInterval: numberValue(input.dataUpdateInterval, fallback.dataUpdateInterval, 5, 60, true),
     rpcTransportMode: 'http',
     defaultViewMode: oneOf(input.defaultViewMode, ['card', 'list'], fallback.defaultViewMode),
     nodeCardSize: oneOf(input.nodeCardSize, ['mini', 'compact', 'comfortable', 'large'], fallback.nodeCardSize),
@@ -489,7 +485,6 @@ export function serializeThemeSettings(settings: ThemeSettings): Record<string, 
     threeNetSparkline: settings.threeNetSparkline,
     threeNetBindings: settings.threeNetBindings,
     themeMode: settings.themeMode,
-    dataUpdateInterval: settings.dataUpdateInterval,
     rpcTransportMode: 'http',
     defaultViewMode: settings.defaultViewMode,
     nodeCardSize: settings.nodeCardSize,
@@ -547,7 +542,7 @@ export function createThemeOptionsSnapshot(
   const preserved: Record<string, unknown> = {}
   if (isRecord(backend)) {
     for (const [key, value] of Object.entries(backend)) {
-      if (!KNOWN_THEME_KEYS.has(key) && !LOCAL_ONLY_KEYS.has(key)) preserved[key] = value
+      if (key !== 'dataUpdateInterval' && !KNOWN_THEME_KEYS.has(key) && !LOCAL_ONLY_KEYS.has(key)) preserved[key] = value
     }
   }
   return { ...preserved, ...serializeThemeSettings(settings) }
@@ -574,9 +569,6 @@ export function validateThemeSettingsDraft(value: ThemeSettings): ThemeDraftIssu
   }
   if (!isSafeBackgroundSource(value.darkBackgroundUrl)) {
     issues.push({ key: 'darkBackgroundUrl', message: '暗色背景需为 http(s)、站内路径或 800 KiB 以内的 PNG/JPG/WebP/GIF/AVIF 图片。' })
-  }
-  if (!Number.isInteger(value.dataUpdateInterval) || value.dataUpdateInterval < 5 || value.dataUpdateInterval > 60) {
-    issues.push({ key: 'dataUpdateInterval', message: '数据更新间隔必须是 5–60 秒的整数。' })
   }
   if (!Number.isFinite(value.homeHighLoadThreshold) || value.homeHighLoadThreshold < 1 || value.homeHighLoadThreshold > 100) {
     issues.push({ key: 'homeHighLoadThreshold', message: '高负载阈值必须在 1–100 之间。' })
@@ -642,14 +634,16 @@ export function parseThemeStorageSnapshot(value: string | null): ThemeSettingsSt
     if (!isRecord(parsed) || parsed.version !== THEME_SETTINGS_STORAGE_VERSION || !isRecord(parsed.overrides)) {
       return { version: THEME_SETTINGS_STORAGE_VERSION, overrides: {} }
     }
-    return { version: THEME_SETTINGS_STORAGE_VERSION, overrides: { ...parsed.overrides } }
+    return themeStorageSnapshot(parsed.overrides)
   } catch {
     return { version: THEME_SETTINGS_STORAGE_VERSION, overrides: {} }
   }
 }
 
 export function themeStorageSnapshot(overrides: Record<string, unknown>): ThemeSettingsStorageSnapshot {
-  return { version: THEME_SETTINGS_STORAGE_VERSION, overrides: { ...overrides } }
+  const snapshot = { ...overrides }
+  delete snapshot.dataUpdateInterval
+  return { version: THEME_SETTINGS_STORAGE_VERSION, overrides: snapshot }
 }
 
 export function themeSettingsEqual(left: ThemeSettings, right: ThemeSettings): boolean {

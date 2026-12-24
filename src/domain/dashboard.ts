@@ -1,3 +1,4 @@
+import { combinedRate, liveRate } from './realtime-metrics'
 import type {
   DashboardSort,
   DashboardSummary,
@@ -77,13 +78,7 @@ export function sortServers(
         result = compareNullable(left.memory.percentage, right.memory.percentage, -1)
         break
       case 'network': {
-        const leftSpeed = left.network.inSpeed === null && left.network.outSpeed === null
-          ? null
-          : (left.network.inSpeed ?? 0) + (left.network.outSpeed ?? 0)
-        const rightSpeed = right.network.inSpeed === null && right.network.outSpeed === null
-          ? null
-          : (right.network.inSpeed ?? 0) + (right.network.outSpeed ?? 0)
-        result = compareNullable(leftSpeed, rightSpeed, -1)
+        result = compareNullable(combinedRate(left), combinedRate(right), -1)
         break
       }
       case 'traffic':
@@ -94,17 +89,13 @@ export function sortServers(
         )
         break
       case 'upload':
-        result = compareNullable(left.network.outSpeed, right.network.outSpeed, -1)
+        result = compareNullable(liveRate(left, 'out'), liveRate(right, 'out'), -1)
         break
       case 'download':
-        result = compareNullable(left.network.inSpeed, right.network.inSpeed, -1)
+        result = compareNullable(liveRate(left, 'in'), liveRate(right, 'in'), -1)
         break
       case 'peak':
-        result = compareNullable(
-          left.network.inSpeed === null && left.network.outSpeed === null ? null : Math.max(left.network.inSpeed ?? 0, left.network.outSpeed ?? 0),
-          right.network.inSpeed === null && right.network.outSpeed === null ? null : Math.max(right.network.inSpeed ?? 0, right.network.outSpeed ?? 0),
-          -1,
-        )
+        result = compareNullable(combinedRate(left, true), combinedRate(right, true), -1)
         break
       case 'order':
         result = compareNullable(left.sortOrder, right.sortOrder, 1)
@@ -178,8 +169,8 @@ export function summarizeServers(servers: GlassServer[]): DashboardSummary {
       : null,
     memory: summarizeResource(servers, (server) => server.memory),
     disk: summarizeResource(servers, (server) => server.disk),
-    networkInSpeed: sumNullable(onlineServers, (server) => server.network.inSpeed),
-    networkOutSpeed: sumNullable(onlineServers, (server) => server.network.outSpeed),
+    networkInSpeed: sumNullable(onlineServers, (server) => liveRate(server, 'in')),
+    networkOutSpeed: sumNullable(onlineServers, (server) => liveRate(server, 'out')),
     trafficReceived: sumNullable(servers, (server) => server.network.received),
     trafficTransmitted: sumNullable(servers, (server) => server.network.transmitted),
   }
